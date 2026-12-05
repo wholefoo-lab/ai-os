@@ -91,6 +91,13 @@ data/media-audio/
 # Scheduled intel-brief output — generated daily, like the media dirs above
 data/intel-briefs/
 
+# Runtime state written by server.js on the box: all of data/ (briefs, media, pipeline reports, ...)
+# and sites/ (WS_SITES_ROOT: hosted customer sites, nginx serves <domain>/current). Nothing under
+# either is tracked. Ignored so prod's `git status` is clean, and so a `git clean -fd` on the box
+# can never delete them (it skips ignored paths; `-x` would still delete them, so never use -x there).
+/data/
+/sites/
+
 # scratch: run ids written by tools/dispatch helpers
 .last-run-id
 .sweep-*-runid
