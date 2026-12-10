@@ -47,7 +47,7 @@
     "node": ">=24.0.0"
   },
   "devDependencies": {
-    "fallow": "3.53.0"
+    "fallow": "3.54.0"
   },
   "//overrides": "unzipper: exceljs 4.4.0 (latest) pins ^0.10.11, which GHSA-2756-j7rr-9464 (Zip Slip, high) covers up to 0.12.3. npm's own fix is downgrading exceljs to 3.4.0 - rejected. exceljs uses unzipper only in its streaming WorkbookReader, which AI OS never calls (lib/org/documents.js uses wb.xlsx.load). Drop this once exceljs ships a patched range.",
   "overrides": {
