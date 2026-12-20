@@ -71,6 +71,40 @@ if (undocumented.length) {
   console.log(`✓ docs corpus: all ${FEATURES.length} public features documented somewhere`);
 }
 
+// Agent Fleet table (README.md) — its per-tier Count cells plus the Total row must sum to the
+// actual number of agent definitions in .claude/agents/. This drifted silently (70 vs. 73 real
+// agents) because nothing checked the table's arithmetic against the filesystem.
+const agentsDir = path.join(__dirname, '..', '.claude', 'agents');
+const agentCount = fs.readdirSync(agentsDir).filter((f) => f.endsWith('.md')).length;
+const readmeText = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+const fleetTableMatch = readmeText.match(/\| Routing Tier \| Model\(s\) \| Effort \| Count \| Role \|\n(?:\|.*\|\n)+/);
+if (!fleetTableMatch) {
+  failed++;
+  console.error('✗ Agent Fleet table not found in README.md (header row changed? update the regex in check-copy-drift.js)');
+} else {
+  const rows = fleetTableMatch[0].trim().split('\n').slice(2); // drop header + '---' separator
+  let tierSum = 0;
+  let totalRowValue = null;
+  for (const row of rows) {
+    const cells = row.split('|');
+    const count = parseInt(cells[4].replace(/\*/g, '').trim(), 10);
+    if (/\*\*Total\*\*/.test(cells[1])) {
+      totalRowValue = count;
+    } else {
+      tierSum += count;
+    }
+  }
+  if (tierSum !== agentCount || totalRowValue !== agentCount) {
+    failed++;
+    console.error(
+      `✗ Agent Fleet table drift: tier rows sum to ${tierSum}, Total row says ${totalRowValue}, ` +
+      `but .claude/agents/ has ${agentCount} agent files`
+    );
+  } else {
+    console.log(`✓ Agent Fleet table: tier rows and Total both match ${agentCount} agents in .claude/agents/`);
+  }
+}
+
 if (failed) {
   console.error('\nCopy drift detected — update the surface(s) above (and this manifest if a feature was retired).');
   process.exit(1);
