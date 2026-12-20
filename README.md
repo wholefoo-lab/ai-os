@@ -184,7 +184,7 @@ A clone is a replica of one specific person — their voice, expertise, decision
 ### Legal Department
 - **General Counsel** — License agreements, IP protection, regulatory compliance, dispute resolution
 - **Compliance Officer** — GDPR/CCPA enforcement, audit trails, policy monitoring
-- **Commercial Licensing Specialist** — Software license agreements, software-licensing terms, SaaS licensing
+- **Commercial Licensing Specialist** — Business and Enterprise license agreements, EULAs, and fee/refund terms
 - **Contract Specialist** — Contract generation, review, lifecycle management, template library
 
 ### Knowledge & Records
