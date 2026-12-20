@@ -76,7 +76,7 @@ if (undocumented.length) {
 // agents) because nothing checked the table's arithmetic against the filesystem.
 const agentsDir = path.join(__dirname, '..', '.claude', 'agents');
 const agentCount = fs.readdirSync(agentsDir).filter((f) => f.endsWith('.md')).length;
-const readmeText = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+const readmeText = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8').replace(/\r/g, '');
 const fleetTableMatch = readmeText.match(/\| Routing Tier \| Model\(s\) \| Effort \| Count \| Role \|\n(?:\|.*\|\n)+/);
 if (!fleetTableMatch) {
   failed++;
