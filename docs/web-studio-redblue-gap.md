@@ -41,7 +41,7 @@ numbering, is the working order.
   redeclared) by the Article/VideoObject nodes in `articles.js` (section 1)
 - [ ] **1b** — Per-page `schemaType` with Product, Service and LocalBusiness nodes, plus a structural check
   for required properties (section 1)
-- [ ] **3** — Orphan-page and broken-internal-link report over `dist/` (section 3)
+- [x] **3** — Orphan-page and broken-internal-link report over `dist/` (section 3)
 - [ ] **4a** — Answer block (section 4)
 - [ ] **4b** — HowTo block with matching JSON-LD (section 4)
 - [ ] **4c** — Comparison block that requires a disclosure (section 4)
