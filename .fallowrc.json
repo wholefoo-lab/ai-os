@@ -157,6 +157,7 @@
     "tools/test-article-section.js",
     "tools/test-adopt.js",
     "tools/test-aeo-audit.js",
+    "tools/test-page-weight.js",
     "tools/test-ws-articles-api.js",
     "tools/test-ws-adopt-api.js",
     "tools/test-ws-aeo-api.js",

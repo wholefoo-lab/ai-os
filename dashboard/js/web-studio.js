@@ -1450,6 +1450,19 @@ function wsRenderAeo() {
       <span class="ws-aeo-page-score ${p.score >= 80 ? 'good' : p.score >= 60 ? 'ok' : 'bad'}">${escapeHtml(String(p.score))} ${escapeHtml(p.grade)}</span>
     </div>`).join('');
 
+  // Report-only, never scored — see docs/web-studio-redblue-gap.md item 6. Reads d.pageWeight only;
+  // never touches s.score/pct, so the AEO score above is unaffected either way.
+  const pageWeight = d.pageWeight || {};
+  const budgetKb = Math.round((pageWeight.budgetBytes || 0) / 1024);
+  const overBudgetPages = (pageWeight.pages || []).filter((p) => p.overBudget);
+  const pageWeightBody = overBudgetPages.length
+    ? overBudgetPages.map((p) => `
+      <div class="ws-aeo-page">
+        <span class="ws-aeo-page-path">${escapeHtml(p.path)}</span>
+        <span class="ws-aeo-page-score bad">${escapeHtml(String(Math.round((p.totalBytes || 0) / 1024)))} KB</span>
+      </div>`).join('')
+    : '<div class="ws-hint">All pages are within budget.</div>';
+
   const pct = Math.max(0, Math.min(100, Number(s.score) || 0));
   const tone = pct >= 80 ? 'good' : pct >= 60 ? 'ok' : 'bad';
   host.innerHTML = `
@@ -1480,7 +1493,11 @@ function wsRenderAeo() {
         : '<div class="ws-hint">No deterministic fixes available — the remaining gaps need a human.</div>')}
 
     <h4 class="ws-aeo-h">Pages, weakest first</h4>
-    <div class="ws-aeo-pages">${pages}</div>`;
+    <div class="ws-aeo-pages">${pages}</div>
+
+    <h4 class="ws-aeo-h">Page weight</h4>
+    <div class="ws-hint">HTML + linked CSS/JS per page, budget ${escapeHtml(String(budgetKb))} KB. Images and fonts are not counted.</div>
+    <div class="ws-aeo-pages">${pageWeightBody}</div>`;
 
   const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   on('wsAeoRefresh', 'click', wsLoadAeo);

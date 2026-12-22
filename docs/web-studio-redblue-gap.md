@@ -48,7 +48,7 @@ numbering, is the working order.
 - [ ] **4d** — Sources block (section 4)
 - [ ] **4e** — Testimonial `verified` flag, default false; no Review schema without it (section 4)
 - [ ] **5** — Target-question coverage report (section 5)
-- [ ] **6** — Page-weight budget check (section 6)
+- [x] **6** — Page-weight budget check (section 6)
 - [ ] **7** — More starter templates, a few per PR (section 7)
 - [ ] **8** — Related articles and link suggestions (section 8)
 - [ ] **9** — Content-freshness flag (section 9)

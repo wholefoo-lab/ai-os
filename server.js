@@ -1745,6 +1745,7 @@ const webStudioArticles = require('./lib/web-studio/articles');
 const webStudioAdopt = require('./lib/web-studio/adopt');
 const webStudioHubSettings = require('./lib/web-studio/hub-settings');
 const webStudioAeo = require('./lib/web-studio/aeo-audit');
+const webStudioPageWeight = require('./lib/web-studio/page-weight');
 const webStudioScaffold = require('./lib/web-studio/scaffold');
 const { BUILTIN_TEMPLATES } = require('./lib/web-studio/templates');
 const webStudioHosting = require('./lib/web-studio/hosting');
@@ -4140,6 +4141,9 @@ app.get('/api/web-studio/sites/:id/aeo', requireClientOrAdmin, (req, res) => {
   // Fix proposals need a plan to write back into; an un-adopted imported site can still be AUDITED.
   const plan = site.plan && Array.isArray(site.plan.pages) ? site.plan : null;
   const fixes = plan ? webStudioAeo.proposeFixes(plan, audit, files) : [];
+  // Report-only, never scored (docs/web-studio-redblue-gap.md item 6): auditPageWeight() never
+  // throws, so no try/catch is needed here.
+  const pageWeight = webStudioPageWeight.auditPageWeight(src.root, files);
   res.json({
     source: src.label,
     summary: audit.summary,
@@ -4150,6 +4154,7 @@ app.get('/api/web-studio/sites/:id/aeo', requireClientOrAdmin, (req, res) => {
     fixes,
     fixable: !!plan,
     fixableNote: plan ? undefined : 'This site has no content model, so fixes cannot be written back. Adopt it first.',
+    pageWeight,
   });
 });
 
