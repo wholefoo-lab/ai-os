@@ -1434,6 +1434,43 @@ function wsRenderPageWeight(host, pageWeight) {
     <div class="ws-aeo-pages">${rows || '<div class="ws-hint">All pages are within budget.</div>'}</div>`;
 }
 
+// Report-only, never scored (docs/web-studio-redblue-gap.md item 3). Same defensive contract as
+// wsRenderPageWeight: an error, a missing result, or a malformed one must never read as clean.
+function wsRenderLinkAudit(host, linkAudit) {
+  if (!host) return;
+  const la = linkAudit || {};
+  if (la.error || !Array.isArray(la.orphans) || !Array.isArray(la.brokenLinks)) {
+    host.innerHTML = '<div class="ws-hint">Links could not be checked. Re-score to try again.</div>';
+    return;
+  }
+  const CAP = 50;
+  const orphans = la.orphans;
+  const broken = la.brokenLinks;
+
+  const orphanRows = orphans.slice(0, CAP).map((p) => `
+    <div class="ws-aeo-page"><span class="ws-aeo-page-path">${escapeHtml(p)}</span></div>`).join('');
+
+  const brokenRows = broken.slice(0, CAP).map((b) => {
+    const from = Array.isArray(b.from) ? b.from : [];
+    const fromText = from.slice(0, 5).map(escapeHtml).join(', ');
+    return `<div class="ws-aeo-page">
+      <span class="ws-aeo-page-path">${escapeHtml(String(b.target))}</span>
+      <span class="ws-hint">linked from ${fromText}${from.length > 5 ? ` and ${from.length - 5} more` : ''}</span>
+    </div>`;
+  }).join('');
+
+  host.innerHTML = `
+    ${la.tooLarge ? '<div class="ws-hint">This site has too many pages for a full orphan check. Broken links are still reported below.</div>' : ''}
+    <div class="ws-hint">Orphan pages (nothing on the site links to them)</div>
+    ${orphans.length
+      ? `<div class="ws-aeo-pages">${orphanRows}</div>${orphans.length > CAP ? `<div class="ws-hint">...and ${orphans.length - CAP} more</div>` : ''}`
+      : (la.tooLarge ? '' : '<div class="ws-hint">No orphan pages found.</div>')}
+    <div class="ws-hint" style="margin-top:8px;">Broken internal links</div>
+    ${broken.length
+      ? `<div class="ws-aeo-pages">${brokenRows}</div>${broken.length > CAP ? `<div class="ws-hint">...and ${broken.length - CAP} more</div>` : ''}`
+      : '<div class="ws-hint">No broken internal links found.</div>'}`;
+}
+
 function wsRenderAeo() {
   const host = wsAeoHost();
   if (!host) return;
@@ -1503,8 +1540,12 @@ function wsRenderAeo() {
     <div class="ws-aeo-pages">${pages}</div>
 
     <h4 class="ws-aeo-h">Page weight</h4>
-    <div id="wsPageWeight"></div>`;
+    <div id="wsPageWeight"></div>
+
+    <h4 class="ws-aeo-h">Links</h4>
+    <div id="wsLinkAudit"></div>`;
   wsRenderPageWeight(document.getElementById('wsPageWeight'), d.pageWeight);
+  wsRenderLinkAudit(document.getElementById('wsLinkAudit'), d.linkAudit);
 
   const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   on('wsAeoRefresh', 'click', wsLoadAeo);

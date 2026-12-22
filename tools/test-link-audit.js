@@ -1,0 +1,232 @@
+// tools/test-link-audit.js
+// Site-wide orphan-page and broken-internal-link audit (lib/web-studio/link-audit.js,
+// docs/web-studio-redblue-gap.md item 3). Builds real on-disk dist/-shaped fixtures with an orphan
+// page and a dangling href, proves both are reported, proves a fully-linked fixture reports clean,
+// and proves the resolution/matching logic against the exact literal values the operator specified
+// (browser-accurate relative resolution, nginx-order file matching, %20/&amp; decoding, own-domain
+// matching, linear time on pathological unclosed markup) — then runs the real dashboard panel
+// function, exactly as tools/test-page-weight.js already does for wsRenderPageWeight.
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { assert, cleanupAndFinish, readRepoFile } = require('./test-util');
+const LA = require('../lib/web-studio/link-audit');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'link-audit-'));
+const write = (root, rel, content) => {
+  const full = path.join(root, rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content);
+  return full;
+};
+
+console.log('link-audit');
+
+// --- extractLinkHrefs: <a> hrefs only, across comments/script/style/tag-name boundaries -----------
+const doc = '<a href="a.html">A</a>'
+  + '<script>var x = "<a href=fake.html>";</script>'
+  + '<style>a[href="z.css"]{color:red}</style>'
+  + '<!-- <a href="hidden.html">H</a> -->'
+  + '<AREA HREF="not-a.html">'
+  + "<A HREF='b.html' target=_blank>B</A>"
+  + '<a>no href</a>';
+assert(JSON.stringify(LA.extractLinkHrefs(doc)) === JSON.stringify(['a.html', 'b.html']),
+  `extractLinkHrefs ignores script/style/comment content, a non-<a> tag, and an <a> with no href (got ${JSON.stringify(LA.extractLinkHrefs(doc))})`);
+
+for (const [name, fixture] of [['<a ', '<a '.repeat(350000)], ['<a', '<a'.repeat(350000)], ['<!--', '<!--'.repeat(350000)]]) {
+  const t0 = Date.now();
+  LA.extractLinkHrefs(fixture);
+  assert(Date.now() - t0 < 2000, `1MB of unclosed "${name}" does not stall the server (took >2s)`);
+}
+
+// --- resolveLinkPath: browser-accurate relative resolution, against the operator's literal cases --
+assert(LA.resolveLinkPath('about/index.html', 'team/') === 'about/team',
+  '"team/" from about/index.html (served at /about/) resolves to /about/team');
+assert(LA.resolveLinkPath('about/index.html', './') === 'about',
+  '"./" from about/index.html resolves to /about');
+assert(LA.resolveLinkPath('blog/post/index.html', '../') === 'blog',
+  '"../" from blog/post/index.html resolves to /blog');
+assert(LA.resolveLinkPath('about/index.html', '/css/site.css') === 'css/site.css',
+  'a root-absolute href resolves from the site root, ignoring the page folder');
+assert(LA.resolveLinkPath('about/index.html', '../../x') === 'x',
+  'a climb above the root floors at the root instead of escaping negative');
+assert(LA.resolveLinkPath('index.html', '../../x') === 'x',
+  'a climb above the root from the home page itself also floors at the root');
+assert(LA.resolveLinkPath('index.html', 'my%20site.css') === 'my site.css', '%20 decodes correctly');
+assert(LA.resolveLinkPath('index.html', 'a&amp;b.css') === 'a&b.css', '&amp; decodes correctly');
+assert(LA.resolveLinkPath('index.html', '100%.css') === '100%.css', 'a stray % does not throw');
+
+assert(LA.resolveLinkPath('about/index.html', 'https://example.com/about', 'example.com') === 'about',
+  'an absolute link to the configured domain is internal');
+assert(LA.resolveLinkPath('about/index.html', 'https://www.example.com/about', 'example.com') === 'about',
+  'a www. link matches a bare configured domain');
+assert(LA.resolveLinkPath('about/index.html', 'https://example.com/about', 'www.example.com') === 'about',
+  'a bare link matches a www.-configured domain');
+assert(LA.resolveLinkPath('about/index.html', 'https://other.com/about', 'example.com') === null,
+  'a different host is external');
+assert(LA.resolveLinkPath('about/index.html', 'https://example.com/about', '') === null,
+  'an absolute link is external when no domain is configured');
+assert(LA.resolveLinkPath('about/index.html', '//host/path', 'example.com') === null,
+  'a protocol-relative link is ignored, never reported broken');
+assert(LA.resolveLinkPath('about/index.html', 'mailto:x@y.com') === null, 'mailto: is ignored');
+assert(LA.resolveLinkPath('about/index.html', 'tel:12345') === null, 'tel: is ignored');
+assert(LA.resolveLinkPath('about/index.html', 'javascript:void(0)') === null, 'javascript: is ignored');
+assert(LA.resolveLinkPath('about/index.html', '#section') === null, 'a bare #fragment is ignored');
+assert(LA.resolveLinkPath('about/index.html', '') === null, 'an empty href (same-page) is ignored');
+
+// --- collectFileNames: every file under root, of any type, name-only ------------------------------
+const distNames = path.join(dir, 'names', 'dist');
+write(distNames, 'index.html', '<p>home</p>');
+write(distNames, 'about/index.html', '<p>about</p>');
+write(distNames, 'assets/photo.jpg', 'binary-ish');
+const fileNames = LA.collectFileNames(distNames);
+assert(fileNames instanceof Set, 'collectFileNames returns a Set');
+assert(fileNames.has('index.html') && fileNames.has('about/index.html') && fileNames.has('assets/photo.jpg'),
+  `collectFileNames lists every file of any type, by name only (got ${JSON.stringify([...fileNames])})`);
+
+// --- matchBuiltFile: the nginx try_files order --------------------------------------------------
+const names = new Set(['about.html', 'blog/index.html', 'assets/doc.pdf']);
+assert(LA.matchBuiltFile(names, 'about') === 'about.html', '/about matches about.html');
+assert(LA.matchBuiltFile(names, 'about.html') === 'about.html', '/about.html matches the exact file');
+assert(LA.matchBuiltFile(names, 'blog') === 'blog/index.html', '/blog matches blog/index.html');
+assert(LA.matchBuiltFile(names, 'blog/index.html') === 'blog/index.html', '/blog/index.html matches the exact file');
+assert(LA.matchBuiltFile(names, 'assets/doc.pdf') === 'assets/doc.pdf', 'a non-HTML file (PDF) matches as a file');
+assert(LA.matchBuiltFile(names, 'missing') === null, 'a path with no matching file of any kind is unmatched');
+assert(LA.matchBuiltFile(new Set(['index.html']), '') === 'index.html', 'the empty/root path matches index.html');
+
+// --- auditLinks: on-disk correctness fixture -------------------------------------------------------
+const distBad = path.join(dir, 'bad', 'dist');
+write(distBad, 'index.html', '<a href="about/">About</a>');
+write(distBad, 'about/index.html', '<a href="/missing/">Missing</a>');
+write(distBad, 'orphan/index.html', '<p>reachable from nowhere</p>');
+const readPages = (root, paths) => paths.map((p) => ({ path: p, html: fs.readFileSync(path.join(root, p), 'utf8') }));
+const badPages = readPages(distBad, ['index.html', 'about/index.html', 'orphan/index.html']);
+const badResult = LA.auditLinks(distBad, badPages);
+assert(!badResult.error, 'a valid fixture with a home page never returns an error');
+assert(!badResult.tooLarge, 'a fixture where every HTML file was collected is not tooLarge');
+assert(JSON.stringify(badResult.orphans) === JSON.stringify(['orphan/index.html']),
+  `orphan/index.html, reachable from nowhere, is reported as an orphan (got ${JSON.stringify(badResult.orphans)})`);
+assert(badResult.brokenLinks.length === 1 && badResult.brokenLinks[0].target === '/missing',
+  `the dangling /missing/ link is reported broken (got ${JSON.stringify(badResult.brokenLinks)})`);
+assert(JSON.stringify(badResult.brokenLinks[0].from) === JSON.stringify(['about/index.html']),
+  'the broken link records which page it was found on');
+
+// --- auditLinks: clean fixture — same shape, fully linked, no dead links --------------------------
+const distClean = path.join(dir, 'clean', 'dist');
+write(distClean, 'index.html', '<a href="about/">About</a>');
+write(distClean, 'about/index.html', '<a href="/orphan/">Orphan</a>');
+write(distClean, 'orphan/index.html', '<p>now reachable</p>');
+const cleanPages = readPages(distClean, ['index.html', 'about/index.html', 'orphan/index.html']);
+const cleanResult = LA.auditLinks(distClean, cleanPages);
+assert(!cleanResult.error, 'the clean fixture never returns an error');
+assert(cleanResult.orphans.length === 0, `the clean fixture has no orphans (got ${JSON.stringify(cleanResult.orphans)})`);
+assert(cleanResult.brokenLinks.length === 0, `the clean fixture has no broken links (got ${JSON.stringify(cleanResult.brokenLinks)})`);
+
+// --- two pages that link only to each other are both orphans (nav is never seeded) -----------------
+const distMutual = path.join(dir, 'mutual', 'dist');
+write(distMutual, 'index.html', '<p>no outbound links at all</p>');
+write(distMutual, 'a/index.html', '<a href="/b/">B</a>');
+write(distMutual, 'b/index.html', '<a href="/a/">A</a>');
+const mutualPages = readPages(distMutual, ['index.html', 'a/index.html', 'b/index.html']);
+const mutualResult = LA.auditLinks(distMutual, mutualPages);
+assert(JSON.stringify(mutualResult.orphans.slice().sort()) === JSON.stringify(['a/index.html', 'b/index.html']),
+  `two pages linking only to each other are both orphans, proving the nav is never seeded (got ${JSON.stringify(mutualResult.orphans)})`);
+
+// --- no home page -> error, never a crash or a false-clean result ----------------------------------
+const distNoHome = path.join(dir, 'no-home', 'dist');
+write(distNoHome, 'about/index.html', '<p>no index.html at the root</p>');
+const noHomeResult = LA.auditLinks(distNoHome, readPages(distNoHome, ['about/index.html']));
+assert(!!noHomeResult.error, `a site with no home page returns { error } (got ${JSON.stringify(noHomeResult)})`);
+
+// --- 404.html is never reported as an orphan, however it's otherwise unreached ---------------------
+const dist404 = path.join(dir, '404', 'dist');
+write(dist404, 'index.html', '<p>home, no links</p>');
+write(dist404, '404.html', '<p>not found page</p>');
+const result404 = LA.auditLinks(dist404, readPages(dist404, ['index.html', '404.html']));
+assert(!result404.orphans.includes('404.html'), '404.html is never reported as an orphan');
+
+// --- too-large: more HTML on disk than was collected (simulating wsCollectHtml's 500-page cap) -----
+const distBig = path.join(dir, 'big', 'dist');
+write(distBig, 'index.html', '<a href="/about/">About</a>');
+write(distBig, 'about/index.html', '<a href="/missing/">Missing</a>');
+write(distBig, 'extra/index.html', '<p>exists on disk but was not collected</p>'); // simulates the cap
+const bigCollected = readPages(distBig, ['index.html', 'about/index.html']); // "extra/" not passed in
+const bigResult = LA.auditLinks(distBig, bigCollected);
+assert(bigResult.tooLarge === true, `more HTML on disk than collected pages is reported tooLarge (got ${JSON.stringify(bigResult)})`);
+assert(bigResult.orphans.length === 0, 'orphans are not reported when the site is too large to check fully');
+assert(bigResult.brokenLinks.length === 1 && bigResult.brokenLinks[0].target === '/missing',
+  'broken links among the collected pages are still reported even when tooLarge');
+
+// --- never throws, even when the filesystem walk breaks mid-way ------------------------------------
+const realReaddir = fs.readdirSync;
+fs.readdirSync = () => { throw new Error('EACCES'); };
+const brokenFs = LA.auditLinks(distBad, badPages);
+fs.readdirSync = realReaddir;
+assert(!!brokenFs.error, 'an unreadable filesystem returns { error } instead of throwing');
+
+// --- own-domain matching end-to-end: an absolute https://www.<domain> link resolves normally -------
+const distDomain = path.join(dir, 'domain', 'dist');
+write(distDomain, 'index.html', '<a href="https://www.example.com/about">About</a>');
+write(distDomain, 'about/index.html', '<p>reached via the absolute own-domain link</p>');
+const domainResult = LA.auditLinks(distDomain, readPages(distDomain, ['index.html', 'about/index.html']), 'example.com');
+assert(!domainResult.error, 'own-domain fixture never errors');
+assert(domainResult.orphans.length === 0, 'about/index.html is reached via its own-domain absolute link, not an orphan');
+assert(domainResult.brokenLinks.length === 0, 'the own-domain absolute link is not reported broken');
+
+// --- the panel: the real dashboard function, run on real results ------------------------------------
+const js = readRepoFile('dashboard/js/web-studio.js');
+const panelStart = js.indexOf('function wsRenderLinkAudit(');
+const panelSource = js.slice(panelStart, js.indexOf('\n}\n', panelStart) + 2);
+const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const renderLinks = new Function('escapeHtml', panelSource + '; return wsRenderLinkAudit;')(escapeHtml);
+const markup = (linkAudit) => { const host = {}; renderLinks(host, linkAudit); return host.innerHTML; };
+const CANNOT_CHECK = 'could not be checked';
+
+// defects
+const defectsMarkup = markup(badResult);
+assert(defectsMarkup.includes('orphan/index.html') && defectsMarkup.includes('/missing') && !defectsMarkup.includes(CANNOT_CHECK),
+  'panel: defects render both the orphan page and the broken link target');
+
+// clean
+const cleanMarkup = markup(cleanResult);
+assert(/No orphan pages found/.test(cleanMarkup) && /No broken internal links found/.test(cleanMarkup) && !cleanMarkup.includes(CANNOT_CHECK),
+  'panel: a clean result shows clean copy for both lists, never the "could not be checked" text');
+
+// error / missing
+for (const [name, value] of [['error', { error: 'boom' }], ['missing', undefined], ['null', null]]) {
+  const m = markup(value);
+  assert(m.includes(CANNOT_CHECK), `panel: a ${name} linkAudit shows "could not be checked"`);
+  assert(!/No orphan pages found/.test(m), `panel: a ${name} linkAudit never reads as clean`);
+}
+
+// too large: not an error, not fully clean
+const tooLargeMarkup = markup({ tooLarge: true, orphans: [], brokenLinks: [{ target: '/missing', from: ['about/index.html'] }] });
+assert(!tooLargeMarkup.includes(CANNOT_CHECK), 'panel: tooLarge is not rendered as a failure');
+assert(/too (many|large)/i.test(tooLargeMarkup), 'panel: tooLarge shows a note that the site is too large for a full check');
+assert(!/No orphan pages found/.test(tooLargeMarkup), 'panel: tooLarge never claims the orphan check came back clean');
+assert(tooLargeMarkup.includes('/missing'), 'panel: tooLarge still shows broken links for the collected pages');
+
+// escaping
+const xssMarkup = markup({ orphans: ['<img src=x>'], brokenLinks: [{ target: '<svg onload=1>', from: ['<script>x</script>'] }] });
+assert(!xssMarkup.includes('<img src=x>') && !xssMarkup.includes('<svg onload=1>') && !xssMarkup.includes('<script>x</script>'),
+  'panel: orphan paths, broken-link targets and from-pages are all escaped');
+
+// cap: 60 of each -> 50 shown + "and 10 more"
+const manyOrphans = Array.from({ length: 60 }, (_, i) => `page-${i}/index.html`);
+const manyBroken = Array.from({ length: 60 }, (_, i) => ({ target: `/missing-${i}`, from: ['index.html'] }));
+const capMarkup = markup({ orphans: manyOrphans, brokenLinks: manyBroken });
+assert(capMarkup.includes('page-49/index.html') && !capMarkup.includes('page-50/index.html'),
+  'panel: exactly the first 50 orphans are shown');
+assert(capMarkup.includes('/missing-49') && !capMarkup.includes('/missing-50'),
+  'panel: exactly the first 50 broken links are shown');
+assert((capMarkup.match(/10 more/g) || []).length === 2, 'panel: both lists show "...and 10 more" past the 50 cap');
+
+// wiring
+assert(js.includes('<div id="wsLinkAudit"></div>')
+  && js.includes("wsRenderLinkAudit(document.getElementById('wsLinkAudit'), d.linkAudit);"),
+  'panel: wsRenderAeo wires wsRenderLinkAudit into the Links section');
+const appHtml = readRepoFile('dashboard/app.html');
+assert(/web-studio\.js\?v=6/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
+
+cleanupAndFinish(dir);

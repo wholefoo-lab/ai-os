@@ -160,6 +160,7 @@
     "tools/test-readability-scan.js",
     "tools/test-site-readers.js",
     "tools/test-page-weight.js",
+    "tools/test-link-audit.js",
     "tools/test-ws-articles-api.js",
     "tools/test-ws-adopt-api.js",
     "tools/test-ws-aeo-api.js",
