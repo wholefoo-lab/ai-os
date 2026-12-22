@@ -75,6 +75,32 @@ assert(LA.resolveLinkPath('about/index.html', 'javascript:void(0)') === null, 'j
 assert(LA.resolveLinkPath('about/index.html', '#section') === null, 'a bare #fragment is ignored');
 assert(LA.resolveLinkPath('about/index.html', '') === null, 'an empty href (same-page) is ignored');
 
+// "./" and "../" that land on the home page are the home page, not a path called "."
+for (const [page, href] of [['index.html', './'], ['index.html', '.'], ['about/index.html', '../'], ['about/index.html', '..'], ['index.html', '../']]) {
+  assert(LA.resolveLinkPath(page, href) === '', `"${href}" from ${page} is the home page (got ${JSON.stringify(LA.resolveLinkPath(page, href))})`);
+}
+assert(LA.resolveLinkPath('index.html', '/a//b//../c//') === 'a/b/c', 'doubled slashes resolve as a browser and nginx do');
+assert(LA.resolveLinkPath('a/b/index.html', '../c/./d/../e.html') === 'a/c/e.html', 'dots in the middle of a path resolve');
+
+// entities are decoded before "?" and "#" are looked for; %XX after, and only in the path
+for (const [href, want] of [
+  ['it&#39;s.html', "it's.html"], ['it&#x27;s.html', "it's.html"], ['a&#38;b.html', 'a&b.html'], ['it&apos;s.html', "it's.html"],
+  ['a&amp;#38;b', 'a&'], ['p.html?x=1&#38;y=2', 'p.html'], ['p.html&#35;top', 'p.html'], ['&#0;x', '&'], ['&#9999999;x', '&'],
+  ['mailto&#58;me@x.com', null], ['c%23.html', 'c#.html'], ['why%3F.html', 'why?.html'], ['a%3Ab.html', 'a:b.html'],
+  ['https://example.com?utm=1', ''], ['https://example.com.evil.com/b', null], ['https:/b', null], ['ftp://example.com/b', null],
+]) {
+  const got = LA.resolveLinkPath('index.html', href, 'example.com');
+  assert(got === want, `${href} resolves to ${JSON.stringify(want)} (got ${JSON.stringify(got)})`);
+}
+
+assert(LA.resolveLinkPath('index.html', 'https:///about', '') === null, 'an absolute link with no host is not internal when no domain is configured');
+
+{
+  const t0 = Date.now();
+  assert(LA.resolveLinkPath('index.html', '/' + '../'.repeat(300000) + 'x') === 'x', 'a very long climb still stops at the root');
+  assert(Date.now() - t0 < 2000, 'a 900 KB "../" chain does not stall the server (took >2s)');
+}
+
 // --- collectFileNames: every file under root, of any type, name-only ------------------------------
 const distNames = path.join(dir, 'names', 'dist');
 write(distNames, 'index.html', '<p>home</p>');
@@ -138,6 +164,22 @@ const distNoHome = path.join(dir, 'no-home', 'dist');
 write(distNoHome, 'about/index.html', '<p>no index.html at the root</p>');
 const noHomeResult = LA.auditLinks(distNoHome, readPages(distNoHome, ['about/index.html']));
 assert(!!noHomeResult.error, `a site with no home page returns { error } (got ${JSON.stringify(noHomeResult)})`);
+
+// --- broken links are read from every page, not only the ones the home page leads to ----------------
+const distUnreached = path.join(dir, 'unreached', 'dist');
+write(distUnreached, 'index.html', '<a href="./">Home</a><a href="it&#39;s/">Its</a>');
+write(distUnreached, "it's/index.html", '<a href="../">Home</a><a href="/.well-known/security.txt">Security</a>');
+write(distUnreached, 'lost/index.html', '<a href="/gone/">Gone</a>');
+write(distUnreached, '404.html', '<a href="/gone/">Gone</a>');
+write(distUnreached, '.well-known/security.txt', 'Contact: x');
+const unreached = LA.auditLinks(distUnreached, readPages(distUnreached, ['index.html', "it's/index.html", 'lost/index.html', '404.html']));
+assert(JSON.stringify(unreached.orphans) === JSON.stringify(['lost/index.html']),
+  `only the unlinked page is an orphan (got ${JSON.stringify(unreached.orphans)})`);
+assert(JSON.stringify(unreached.brokenLinks) === JSON.stringify([
+  { target: '/.well-known/security.txt', from: ["it's/index.html"] }, // our hosting refuses every dot folder
+  { target: '/gone', from: ['404.html', 'lost/index.html'] },
+]), `dead links on an orphan page and on 404.html are reported, and nothing else is (got ${JSON.stringify(unreached.brokenLinks)})`);
+assert(/location ~ \/\\+\. \{ deny all/.test(readRepoFile('deploy/hosting/site-vhost.sh')), 'the hosting vhost still refuses dot folders');
 
 // --- 404.html is never reported as an orphan, however it's otherwise unreached ---------------------
 const dist404 = path.join(dir, '404', 'dist');
@@ -207,6 +249,11 @@ assert(/too (many|large)/i.test(tooLargeMarkup), 'panel: tooLarge shows a note t
 assert(!/No orphan pages found/.test(tooLargeMarkup), 'panel: tooLarge never claims the orphan check came back clean');
 assert(tooLargeMarkup.includes('/missing'), 'panel: tooLarge still shows broken links for the collected pages');
 
+const tooLargeClean = markup({ tooLarge: true, orphans: [], brokenLinks: [] });
+assert(/>Not checked\.</.test(tooLargeClean) && !/>Not checked\.</.test(cleanMarkup), 'panel: only tooLarge says the orphan check was not made');
+assert(!/No broken internal links found/.test(tooLargeClean) && /on the pages that were checked/.test(tooLargeClean),
+  'panel: tooLarge with no broken links says only the checked pages were clean');
+
 // escaping
 const xssMarkup = markup({ orphans: ['<img src=x>'], brokenLinks: [{ target: '<svg onload=1>', from: ['<script>x</script>'] }] });
 assert(!xssMarkup.includes('<img src=x>') && !xssMarkup.includes('<svg onload=1>') && !xssMarkup.includes('<script>x</script>'),
@@ -227,6 +274,6 @@ assert(js.includes('<div id="wsLinkAudit"></div>')
   && js.includes("wsRenderLinkAudit(document.getElementById('wsLinkAudit'), d.linkAudit);"),
   'panel: wsRenderAeo wires wsRenderLinkAudit into the Links section');
 const appHtml = readRepoFile('dashboard/app.html');
-assert(/web-studio\.js\?v=6/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
+assert(/web-studio\.js\?v=7/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
 
 cleanupAndFinish(dir);
