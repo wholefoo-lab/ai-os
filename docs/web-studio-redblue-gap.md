@@ -37,7 +37,7 @@ Take the highest unticked line, one line per PR, under about 300 changed lines i
 it in the same PR. If a line turns out to be larger, split it here first. This order, not the section
 numbering, is the working order.
 
-- [ ] **1a** — Stable `@id`s for the Organization/WebSite/WebPage nodes already emitted, referenced (not
+- [x] **1a** — Stable `@id`s for the Organization/WebSite/WebPage nodes already emitted, referenced (not
   redeclared) by the Article/VideoObject nodes in `articles.js` (section 1)
 - [ ] **1b** — Per-page `schemaType` with Product, Service and LocalBusiness nodes, plus a structural check
   for required properties (section 1)

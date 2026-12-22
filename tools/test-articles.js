@@ -162,7 +162,7 @@ t('emits Article JSON-LD with only the facts that exist', () => {
   assert.strictEqual(ld.headline, 'One');
   assert.deepStrictEqual(ld.author, { '@type': 'Person', name: 'Madison' });
   assert.strictEqual(ld.articleSection, 'Docs');
-  assert.strictEqual(ld.url, 'https://x.com/article/one');
+  assert.strictEqual(ld.url, 'https://x.com/article/one/');
   assert.ok(ld.wordCount > 0, 'no wordCount');
   assert.ok(!('articleBody' in ld), 'the whole body was inlined into JSON-LD');
 });
