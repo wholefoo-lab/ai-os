@@ -153,6 +153,7 @@
     "tools/seo-audit-repair.js",
     "tools/test-sanitize-html.js",
     "tools/test-articles.js",
+    "tools/test-jsonld-ids.js",
     "tools/test-article-section.js",
     "tools/test-adopt.js",
     "tools/test-aeo-audit.js",
