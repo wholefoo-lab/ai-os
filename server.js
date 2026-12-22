@@ -2741,7 +2741,7 @@ app.post('/api/prospects/audit', requireAdmin, requireCommercial('leadGen'), (re
   const auditId = uuidv4();
   const audit = newSeoAudit({
     id: auditId,
-    domain: String(p.website).replace(/^https?:\/\//, '').replace(/\/.*$/, ''),
+    domain: String(p.website).replace(/^https?:\/\//, '').split('/', 1)[0],
     email: p.email || null,
     source: 'prospect',
     // Carry the Maps data through so the Local SEO agent uses the exact business, not a domain guess.
@@ -13019,6 +13019,10 @@ app.post('/api/seo/free-audit', heavyLimiter, async (req, res) => {
   const { domain, email, name } = req.body;
   if (!domain) return res.status(400).json({ error: 'Domain is required' });
   if (!email) return res.status(400).json({ error: 'Email is required to receive your audit results' });
+  // Anonymous input: bound it before anything stores, matches or forwards it.
+  if ([domain, email, name || ''].some((v) => typeof v !== 'string' || v.length > 2000)) {
+    return res.status(400).json({ error: 'Domain, email and name must be text of at most 2000 characters' });
+  }
 
   // Soft deterrent: 1 free audit per email per month (spoofable — the hard caps below bound cost).
   const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString();
@@ -13054,7 +13058,7 @@ app.post('/api/seo/free-audit', heavyLimiter, async (req, res) => {
 
   // Run the audit (same pipeline as authenticated)
   const auditId = uuidv4();
-  const cleanDomain = domain.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const cleanDomain = domain.replace(/^https?:\/\//, '').split('/', 1)[0];
   const audit = newSeoAudit({ id: auditId, domain: cleanDomain, email, source: 'free' });
 
   seoAudits.push(audit);
