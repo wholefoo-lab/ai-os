@@ -1414,6 +1414,26 @@ function wsAeoBarMarkup(score) {
   return `<div class="ws-aeo-bar"><span class="ws-aeo-fill ${tone}" style="width:${pct}%"></span></div>`;
 }
 
+// Report-only, never scored (docs/web-studio-redblue-gap.md item 6). A check that failed, or never ran,
+// must say so: with no pages to list it would otherwise read as "all within budget".
+function wsRenderPageWeight(host, pageWeight) {
+  if (!host) return;
+  const w = pageWeight || {};
+  if (w.error || !Array.isArray(w.pages) || !w.pages.length) {
+    host.innerHTML = '<div class="ws-hint">Page weight could not be measured. Re-score to try again.</div>';
+    return;
+  }
+  const kb = (bytes) => Math.ceil((bytes || 0) / 1024); // up: 150.1 must not read as 150
+  const rows = w.pages.filter((p) => p.overBudget).map((p) => `
+    <div class="ws-aeo-page">
+      <span class="ws-aeo-page-path">${escapeHtml(p.path)}</span>
+      <span class="ws-aeo-page-score bad">${escapeHtml(String(kb(p.totalBytes)))} KB</span>
+    </div>`).join('');
+  host.innerHTML = `
+    <div class="ws-hint">HTML + linked CSS/JS per page, budget ${escapeHtml(String(kb(w.budgetBytes)))} KB. Images and fonts are not counted.</div>
+    <div class="ws-aeo-pages">${rows || '<div class="ws-hint">All pages are within budget.</div>'}</div>`;
+}
+
 function wsRenderAeo() {
   const host = wsAeoHost();
   if (!host) return;
@@ -1450,19 +1470,6 @@ function wsRenderAeo() {
       <span class="ws-aeo-page-score ${p.score >= 80 ? 'good' : p.score >= 60 ? 'ok' : 'bad'}">${escapeHtml(String(p.score))} ${escapeHtml(p.grade)}</span>
     </div>`).join('');
 
-  // Report-only, never scored — see docs/web-studio-redblue-gap.md item 6. Reads d.pageWeight only;
-  // never touches s.score/pct, so the AEO score above is unaffected either way.
-  const pageWeight = d.pageWeight || {};
-  const budgetKb = Math.round((pageWeight.budgetBytes || 0) / 1024);
-  const overBudgetPages = (pageWeight.pages || []).filter((p) => p.overBudget);
-  const pageWeightBody = overBudgetPages.length
-    ? overBudgetPages.map((p) => `
-      <div class="ws-aeo-page">
-        <span class="ws-aeo-page-path">${escapeHtml(p.path)}</span>
-        <span class="ws-aeo-page-score bad">${escapeHtml(String(Math.round((p.totalBytes || 0) / 1024)))} KB</span>
-      </div>`).join('')
-    : '<div class="ws-hint">All pages are within budget.</div>';
-
   const pct = Math.max(0, Math.min(100, Number(s.score) || 0));
   const tone = pct >= 80 ? 'good' : pct >= 60 ? 'ok' : 'bad';
   host.innerHTML = `
@@ -1496,8 +1503,8 @@ function wsRenderAeo() {
     <div class="ws-aeo-pages">${pages}</div>
 
     <h4 class="ws-aeo-h">Page weight</h4>
-    <div class="ws-hint">HTML + linked CSS/JS per page, budget ${escapeHtml(String(budgetKb))} KB. Images and fonts are not counted.</div>
-    <div class="ws-aeo-pages">${pageWeightBody}</div>`;
+    <div id="wsPageWeight"></div>`;
+  wsRenderPageWeight(document.getElementById('wsPageWeight'), d.pageWeight);
 
   const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   on('wsAeoRefresh', 'click', wsLoadAeo);
