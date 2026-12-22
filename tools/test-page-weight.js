@@ -11,7 +11,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { assert, cleanupAndFinish } = require('./test-util');
+const { assert, cleanupAndFinish, readRepoFile } = require('./test-util');
 const PW = require('../lib/web-studio/page-weight');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-weight-'));
@@ -67,6 +67,19 @@ const hrefOrderDoc = '<head><link href="a.css" rel="stylesheet">'
 assert(JSON.stringify(PW.extractAssetHrefs(hrefOrderDoc)) === JSON.stringify(['a.css', 'b.css', 'c.js']),
   `extractAssetHrefs finds stylesheets in either attribute order and skips a non-stylesheet <link> (got ${JSON.stringify(PW.extractAssetHrefs(hrefOrderDoc))})`);
 
+const hrefs = (doc) => JSON.stringify(PW.extractAssetHrefs(doc));
+assert(hrefs('<link rel=stylesheet href=/a.css><script src=b.js></script><script defer src=c.js></script>') === '["/a.css","b.js","c.js"]',
+  'unquoted attributes (minified HTML) are read');
+assert(hrefs("<LINK REL='preload stylesheet' HREF='a.css'><link rel=STYLESHEET href=b.css>") === '["a.css","b.css"]', 'single quotes, upper case and a multi-word rel are read');
+assert(hrefs('<script data-src="a.js"></script><link rel="stylesheet" data-href="b.css"><script>var src="c.js"</script>') === '[]',
+  'data-src, data-href and inline script text are not linked files');
+const t0 = Date.now();
+PW.extractAssetHrefs('<link '.repeat(50000));
+assert(Date.now() - t0 < 2000, 'a page of unclosed tags does not stall the server (took 10 s before the fix)');
+assert(PW.resolveAssetPath('index.html', 'my%20site.css') === 'my site.css', 'a URL-encoded file name matches the file on disk');
+assert(PW.resolveAssetPath('index.html', '100%.css') === '100%.css', 'a stray % does not throw');
+assert(PW.resolveAssetPath('index.html', '%2e%2e/outside.css') === '../outside.css', 'an encoded ../ still only yields an out-of-root lookup key');
+
 // --- scorePageWeight: pure — no fs access, just already-read HTML + a Map of asset sizes ----------
 const dedupeHtml = '<link rel="stylesheet" href="css/a.css"><link rel="stylesheet" href="css/a.css">';
 const scored = PW.scorePageWeight('index.html', dedupeHtml, new Map([['css/a.css', 100]]));
@@ -114,5 +127,31 @@ assert(flagged.length === 1, `exactly one page is flagged (got ${flagged.length}
 // --- never throws, even against a nonexistent root -------------------------------------------------
 const missing = PW.auditPageWeight(path.join(dir, 'does-not-exist'), []);
 assert(Array.isArray(missing.pages) && missing.pages.length === 0, 'a nonexistent root returns an empty pages array without throwing');
+
+// --- a check that breaks says so, instead of looking like a pass -------------------------------------
+const realReaddir = fs.readdirSync;
+fs.readdirSync = (d, ...rest) => { if (String(d).endsWith('assets')) throw new Error('EACCES'); return realReaddir(d, ...rest); };
+const broken = PW.auditPageWeight(dist, files);
+fs.readdirSync = realReaddir;
+assert(!!broken.error && broken.pages.length === 0, 'an unreadable folder is reported as a failed check, not an under-count');
+
+// --- the panel: the dashboard's own function, run on real results -------------------------------------
+const js = readRepoFile('dashboard/js/web-studio.js');
+const start = js.indexOf('function wsRenderPageWeight(');
+const fnSource = js.slice(start, js.indexOf('\n}\n', start) + 2);
+const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const render = new Function('escapeHtml', fnSource + '; return wsRenderPageWeight;')(escapeHtml);
+const markup = (pageWeight) => { const host = {}; render(host, pageWeight); return host.innerHTML; };
+const OK_TEXT = 'All pages are within budget';
+assert(markup(PW.auditPageWeight(dist, files.slice(0, 2))).includes(OK_TEXT), 'panel: light pages read as within budget');
+assert(markup(result).includes('heavy/index.html') && !markup(result).includes(OK_TEXT), 'panel: a heavy page is listed');
+for (const [name, value] of [['failed', broken], ['missing', undefined], ['empty', { budgetBytes: 1, pages: [] }]]) {
+  assert(/could not be measured/.test(markup(value)) && !markup(value).includes(OK_TEXT), `panel: a ${name} check never reads as within budget`);
+}
+const edge = (path) => ({ budgetBytes: 153600, pages: [{ path, totalBytes: 153601, overBudget: true }] });
+assert(markup(edge('a.html')).includes('151 KB'), 'panel: one byte over 150 KB does not display as 150 KB');
+assert(!markup(edge('<img src=x>')).includes('<img'), 'panel: page paths are escaped');
+assert(js.includes('<div id="wsPageWeight"></div>')
+  && js.includes("wsRenderPageWeight(document.getElementById('wsPageWeight'), d.pageWeight);"), 'panel: wsRenderAeo shows it');
 
 cleanupAndFinish(dir);
