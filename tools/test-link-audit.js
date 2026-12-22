@@ -41,12 +41,15 @@ for (const [name, fixture] of [['<a ', '<a '.repeat(350000)], ['<a', '<a'.repeat
 }
 
 // --- resolveLinkPath: browser-accurate relative resolution, against the operator's literal cases --
-assert(LA.resolveLinkPath('about/index.html', 'team/') === 'about/team',
-  '"team/" from about/index.html (served at /about/) resolves to /about/team');
-assert(LA.resolveLinkPath('about/index.html', './') === 'about',
-  '"./" from about/index.html resolves to /about');
-assert(LA.resolveLinkPath('blog/post/index.html', '../') === 'blog',
-  '"../" from blog/post/index.html resolves to /blog');
+assert(LA.resolveLinkPath('about/index.html', 'team/') === 'about/team/',
+  '"team/" from about/index.html (served at /about/) resolves to /about/team/, slash kept');
+assert(LA.resolveLinkPath('about/index.html', './') === 'about/',
+  '"./" from about/index.html resolves to /about/');
+assert(LA.resolveLinkPath('blog/post/index.html', '../') === 'blog/',
+  '"../" from blog/post/index.html resolves to /blog/');
+for (const [href, want] of [['/x', 'x'], ['/x/', 'x/'], ['/x/.', 'x/'], ['/x/y/..', 'x/'], ['/x/..', ''], ['x..', 'about/x..'], ['x.', 'about/x.'], ['/x/?a#b', 'x/']]) {
+  assert(LA.resolveLinkPath('about/index.html', href) === want, `"${href}" keeps a final slash only when it names a folder (got ${JSON.stringify(LA.resolveLinkPath('about/index.html', href))})`);
+}
 assert(LA.resolveLinkPath('about/index.html', '/css/site.css') === 'css/site.css',
   'a root-absolute href resolves from the site root, ignoring the page folder');
 assert(LA.resolveLinkPath('about/index.html', '../../x') === 'x',
@@ -79,7 +82,7 @@ assert(LA.resolveLinkPath('about/index.html', '') === null, 'an empty href (same
 for (const [page, href] of [['index.html', './'], ['index.html', '.'], ['about/index.html', '../'], ['about/index.html', '..'], ['index.html', '../']]) {
   assert(LA.resolveLinkPath(page, href) === '', `"${href}" from ${page} is the home page (got ${JSON.stringify(LA.resolveLinkPath(page, href))})`);
 }
-assert(LA.resolveLinkPath('index.html', '/a//b//../c//') === 'a/b/c', 'doubled slashes resolve as a browser and nginx do');
+assert(LA.resolveLinkPath('index.html', '/a//b//../c//') === 'a/b/c/', 'doubled slashes resolve as a browser and nginx do');
 assert(LA.resolveLinkPath('a/b/index.html', '../c/./d/../e.html') === 'a/c/e.html', 'dots in the middle of a path resolve');
 
 // entities are decoded before "?" and "#" are looked for; %XX after, and only in the path
@@ -121,6 +124,14 @@ assert(LA.matchBuiltFile(names, 'assets/doc.pdf') === 'assets/doc.pdf', 'a non-H
 assert(LA.matchBuiltFile(names, 'missing') === null, 'a path with no matching file of any kind is unmatched');
 assert(LA.matchBuiltFile(new Set(['index.html']), '') === 'index.html', 'the empty/root path matches index.html');
 
+// "/about/" is served from about/index.html only; a folder without one hides about.html
+assert(LA.matchBuiltFile(names, 'about/') === null, '/about/ is broken when only about.html exists');
+assert(LA.matchBuiltFile(names, 'blog/') === 'blog/index.html', '/blog/ matches blog/index.html');
+assert(LA.matchBuiltFile(names, 'assets/doc.pdf/') === null, 'a file with a slash after it is broken');
+assert(LA.matchBuiltFile(new Set(['a.html', 'a/b/c.html']), 'a') === null && LA.matchBuiltFile(new Set(['a/b.html', 'a/b/c.html']), 'a/b') === null,
+  'a folder without index.html is broken at any depth, even beside a page of the same name');
+assert(/try_files \\?\$uri \\?\$uri\/ \\?\$uri\.html =404;/.test(readRepoFile('deploy/hosting/site-vhost.sh')), 'the hosting vhost still uses the order these rules copy');
+
 // --- auditLinks: on-disk correctness fixture -------------------------------------------------------
 const distBad = path.join(dir, 'bad', 'dist');
 write(distBad, 'index.html', '<a href="about/">About</a>');
@@ -133,7 +144,7 @@ assert(!badResult.error, 'a valid fixture with a home page never returns an erro
 assert(!badResult.tooLarge, 'a fixture where every HTML file was collected is not tooLarge');
 assert(JSON.stringify(badResult.orphans) === JSON.stringify(['orphan/index.html']),
   `orphan/index.html, reachable from nowhere, is reported as an orphan (got ${JSON.stringify(badResult.orphans)})`);
-assert(badResult.brokenLinks.length === 1 && badResult.brokenLinks[0].target === '/missing',
+assert(badResult.brokenLinks.length === 1 && badResult.brokenLinks[0].target === '/missing/',
   `the dangling /missing/ link is reported broken (got ${JSON.stringify(badResult.brokenLinks)})`);
 assert(JSON.stringify(badResult.brokenLinks[0].from) === JSON.stringify(['about/index.html']),
   'the broken link records which page it was found on');
@@ -177,7 +188,7 @@ assert(JSON.stringify(unreached.orphans) === JSON.stringify(['lost/index.html'])
   `only the unlinked page is an orphan (got ${JSON.stringify(unreached.orphans)})`);
 assert(JSON.stringify(unreached.brokenLinks) === JSON.stringify([
   { target: '/.well-known/security.txt', from: ["it's/index.html"] }, // our hosting refuses every dot folder
-  { target: '/gone', from: ['404.html', 'lost/index.html'] },
+  { target: '/gone/', from: ['404.html', 'lost/index.html'] },
 ]), `dead links on an orphan page and on 404.html are reported, and nothing else is (got ${JSON.stringify(unreached.brokenLinks)})`);
 assert(/location ~ \/\\+\. \{ deny all/.test(readRepoFile('deploy/hosting/site-vhost.sh')), 'the hosting vhost still refuses dot folders');
 
@@ -197,8 +208,23 @@ const bigCollected = readPages(distBig, ['index.html', 'about/index.html']); // 
 const bigResult = LA.auditLinks(distBig, bigCollected);
 assert(bigResult.tooLarge === true, `more HTML on disk than collected pages is reported tooLarge (got ${JSON.stringify(bigResult)})`);
 assert(bigResult.orphans.length === 0, 'orphans are not reported when the site is too large to check fully');
-assert(bigResult.brokenLinks.length === 1 && bigResult.brokenLinks[0].target === '/missing',
+assert(bigResult.brokenLinks.length === 1 && bigResult.brokenLinks[0].target === '/missing/',
   'broken links among the collected pages are still reported even when tooLarge');
+
+// ...and when the page left out is the home page itself: the real collector, on a site with a large folder
+const serverSrc = readRepoFile('server.js');
+const collectAt = serverSrc.indexOf('function wsCollectHtml(');
+const wsCollectHtml = new Function('fs', 'path', serverSrc.slice(collectAt, serverSrc.indexOf('\n}\n', collectAt) + 2) + '; return wsCollectHtml;')(fs, path);
+const distHuge = path.join(dir, 'huge', 'dist');
+write(distHuge, 'index.html', '<a href="/blog/p1/">First</a>');
+for (let i = 1; i <= 510; i++) write(distHuge, `blog/p${i}/index.html`, i === 1 ? '<a href="/dead/">Dead</a>' : 'x');
+const hugePages = wsCollectHtml(distHuge);
+assert(hugePages.length === 500 && !hugePages.some((p) => p.path === 'index.html'), 'the fixture is right: the collector leaves the home page out');
+const huge = LA.auditLinks(distHuge, hugePages);
+assert(!huge.error && huge.tooLarge === true && huge.orphans.length === 0, `a home page past the cap is a site too large to check, not a missing home page (got ${JSON.stringify(huge).slice(0, 120)})`);
+assert(JSON.stringify(huge.brokenLinks) === JSON.stringify([{ target: '/dead/', from: ['blog/p1/index.html'] }]), 'its dead links are still reported');
+const swapped = LA.auditLinks(distBig, [...bigCollected, { path: 'gone-since/index.html', html: '' }]);
+assert(swapped.tooLarge === true, 'the pages are compared by name: an extra one does not hide a missing one');
 
 // --- never throws, even when the filesystem walk breaks mid-way ------------------------------------
 const realReaddir = fs.readdirSync;
