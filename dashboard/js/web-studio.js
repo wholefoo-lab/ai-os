@@ -1460,15 +1460,15 @@ function wsRenderLinkAudit(host, linkAudit) {
   }).join('');
 
   host.innerHTML = `
-    ${la.tooLarge ? '<div class="ws-hint">This site has too many pages for a full orphan check. Broken links are still reported below.</div>' : ''}
+    ${la.tooLarge ? '<div class="ws-hint">This site has too many pages to check them all, so orphan pages were not checked. The links below come only from the pages that were checked.</div>' : ''}
     <div class="ws-hint">Orphan pages (nothing on the site links to them)</div>
     ${orphans.length
       ? `<div class="ws-aeo-pages">${orphanRows}</div>${orphans.length > CAP ? `<div class="ws-hint">...and ${orphans.length - CAP} more</div>` : ''}`
-      : (la.tooLarge ? '' : '<div class="ws-hint">No orphan pages found.</div>')}
+      : (la.tooLarge ? '<div class="ws-hint">Not checked.</div>' : '<div class="ws-hint">No orphan pages found.</div>')}
     <div class="ws-hint" style="margin-top:8px;">Broken internal links</div>
     ${broken.length
       ? `<div class="ws-aeo-pages">${brokenRows}</div>${broken.length > CAP ? `<div class="ws-hint">...and ${broken.length - CAP} more</div>` : ''}`
-      : '<div class="ws-hint">No broken internal links found.</div>'}`;
+      : (la.tooLarge ? '<div class="ws-hint">None found on the pages that were checked.</div>' : '<div class="ws-hint">No broken internal links found.</div>')}`;
 }
 
 function wsRenderAeo() {
