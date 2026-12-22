@@ -31,6 +31,33 @@ it already works.
 
 Ranked by value × fit for a static-Astro-output generator, highest first.
 
+## Work checklist
+
+Take the highest unticked line, one line per PR, under about 300 changed lines including tests, and tick
+it in the same PR. If a line turns out to be larger, split it here first. This order, not the section
+numbering, is the working order.
+
+- [ ] **1a** — Stable `@id`s for the Organization/WebSite/WebPage nodes already emitted, referenced (not
+  redeclared) by the Article/VideoObject nodes in `articles.js` (section 1)
+- [ ] **1b** — Per-page `schemaType` with Product, Service and LocalBusiness nodes, plus a structural check
+  for required properties (section 1)
+- [ ] **3** — Orphan-page and broken-internal-link report over `dist/` (section 3)
+- [ ] **4a** — Answer block (section 4)
+- [ ] **4b** — HowTo block with matching JSON-LD (section 4)
+- [ ] **4c** — Comparison block that requires a disclosure (section 4)
+- [ ] **4d** — Sources block (section 4)
+- [ ] **4e** — Testimonial `verified` flag, default false; no Review schema without it (section 4)
+- [ ] **5** — Target-question coverage report (section 5)
+- [ ] **6** — Page-weight budget check (section 6)
+- [ ] **7** — More starter templates, a few per PR (section 7)
+- [ ] **8** — Related articles and link suggestions (section 8)
+- [ ] **9** — Content-freshness flag (section 9)
+- [ ] **2** — Share images. **Do not start until the operator has chosen how to produce a PNG or JPG**
+  (section 2)
+
+**The shared scorer is off-limits.** `lib/aeo/readability.js` also scores the public free audit. No line above
+may change it: new checks go in `lib/web-studio/` and are reported beside the score, not added to it.
+
 ---
 
 ## 1. Per-page-type JSON-LD graph with entity consistency
@@ -46,8 +73,8 @@ Ranked by value × fit for a static-Astro-output generator, highest first.
   node automatically, and makes sure every page's Organization/Person reference is the *same* object
   (by `@id`), not a fresh copy with a different shape.
 - **Web Studio gap:** `lib/web-studio/aeo-emit.js` already emits Organization/WebSite/WebPage/
-  ContactAction/FAQPage/CreativeWork JSON-LD (lines cover these types; see `lib/aeo-emit.js:1-222`
-  per the module inventory) but has no Product/LocalBusiness/Service/JobPosting/Event/DefinedTerm/
+  ContactAction/FAQPage/CreativeWork JSON-LD (and
+  `lib/web-studio/articles.js` emits Article and VideoObject) but has no Product/LocalBusiness/Service/JobPosting/Event/DefinedTerm/
   HowTo/QAPage node builders, and no `@id`-stability guarantee across a multi-page site — each page's
   emitter currently builds its own graph independently.
 - **Fit:** excellent. This is pure, deterministic templating over data already present in the plan
@@ -55,10 +82,10 @@ Ranked by value × fit for a static-Astro-output generator, highest first.
   no LLM call, no new runtime dependency.
 - **Value/fit:** **High / High**.
 - **Size:** **M** — new node builders in `aeo-emit.js`, a stable `@id` scheme keyed off `siteId` +
-  page path, and `validate_graph`-style structural checks (could reuse/extend the existing
-  `lib/aeo/readability.js` JSON-LD detection rather than duplicating it).
+  page path, and `validate_graph`-style structural checks in `lib/web-studio/` (not in
+  `lib/aeo/readability.js`, which the public free audit shares).
 - **`ai-os` files touched:** `lib/web-studio/aeo-emit.js`, `lib/web-studio/pipeline.js` (where JSON-LD
-  is wired into `renderBase`/`renderPage`), possibly `lib/web-studio/templates.js` (plan schema
+  is wired into `renderBase`/`renderPage`), `lib/web-studio/articles.js`, possibly `lib/web-studio/templates.js` (plan schema
   additions for page `schemaType`).
 - **Must not touch:** `lib/web-studio/hosting.js`, the root hosting scripts it calls
   (`deploy/hosting/site-{vhost,cert,remove}.sh`, installed as `/usr/local/sbin/aios-site-*`), and the
@@ -70,21 +97,25 @@ Ranked by value × fit for a static-Astro-output generator, highest first.
 
 ## 2. Deterministic, build-time OG share-image generation
 
+> **On hold: needs an operator decision.** redblue's approach emits an SVG, and the major social platforms are
+> not known to render SVG share images, so porting it as is would probably produce no preview. This needs a
+> PNG or JPG (1200×630), and this repo has no image converter in `package.json`. The choice is a new
+> dependency in the build, or an image the site owner supplies.
+
 - **redblue source:** `packages/growth/redblue/growth/seo.py:186-201` — `og_image_svg()` generates a
   share image as an **SVG built from the page's own title/site name**, with no headless browser, no
   screenshot service, and no external API call.
 - **What it does:** every page gets a social-preview image for free, generated from text already on
   the page, at the cost of a string template.
 - **Web Studio gap:** `aeo-emit.js` emits `robots.txt`, `llms.txt`, `sitemap.xml`, and canonical URLs,
-  but nothing in `lib/web-studio/` generates an `og:image`. Pages currently rely on whatever image the
-  plan happens to reference (or none), so social shares of generated sites have no preview image by
-  default.
-- **Fit:** excellent, and arguably a *better* fit for a static generator than for redblue: redblue
-  generates this per-request; Web Studio can generate it once per page at build time and write a real
-  `.svg` file into `dist/`, which is strictly cheaper and simpler than redblue's own approach.
-- **Value/fit:** **High / High**.
-- **Size:** **S** — one new deterministic template function plus a write-to-`dist/` step in the render
-  pipeline.
+  but nothing in `lib/web-studio/` generates an `og:image`. The page head emits
+  `og:title`, `og:description` and a `summary_large_image` Twitter card but no image tag at all, so social
+  shares of generated sites have no declared preview image.
+- **Fit:** good for the idea, not for redblue's file format. Generating once per page at build time suits a
+  static generator, but the SVG has to be converted to PNG or JPG before it is useful.
+- **Value/fit:** **High / Medium**.
+- **Size:** **M** — a deterministic template function, a conversion step, absolute image URLs in the page
+  head (they need the site's domain), and a write-to-`dist/` step.
 - **`ai-os` files touched:** new `lib/web-studio/og-image.js` (or a function added to
   `aeo-emit.js`), wired into `lib/web-studio/pipeline.js`'s `renderPlanToWorkspace`.
 - **Must not touch:** `lib/web-studio/hosting.js`, the root hosting scripts, and the free-audit path
@@ -155,8 +186,8 @@ Ranked by value × fit for a static-Astro-output generator, highest first.
 - **Value/fit:** **High / High**.
 - **Size:** **L** — new section types touch the plan schema (`templates.js`), the renderer
   (`pipeline.js`'s `SECTIONS` map and `astroSafe`-escaped output), the JSON-LD emitter (item 1 above,
-  for HowTo/Review node types), and the AEO audit (`aeo-audit.js` should now *detect* when these
-  blocks are present and score accordingly, rather than only recommending them).
+  for HowTo/Review node types), and the AEO audit (`aeo-audit.js` should *detect* when these
+  blocks are present and report it, without changing the shared scorer). Split into 4a–4e in the checklist.
 - **`ai-os` files touched:** `lib/web-studio/pipeline.js`, `lib/web-studio/templates.js`,
   `lib/web-studio/aeo-emit.js`, `lib/web-studio/aeo-audit.js`.
 - **Must not touch:** `lib/web-studio/hosting.js`, the root hosting scripts, and the free-audit path.
