@@ -1446,6 +1446,10 @@ function wsRenderLinkAudit(host, linkAudit) {
   const CAP = 50;
   const orphans = la.orphans;
   const broken = la.brokenLinks;
+  // No domain set: links written as full addresses could be the site's own, and were not checked.
+  const hosts = Array.isArray(la.uncheckedHosts) ? la.uncheckedHosts : [];
+  const hostNames = hosts.slice(0, 3).join(', ') + (hosts.length > 3 ? ` and ${hosts.length - 3} more` : '');
+  const partial = la.tooLarge || hosts.length > 0;
 
   const orphanRows = orphans.slice(0, CAP).map((p) => `
     <div class="ws-aeo-page"><span class="ws-aeo-page-path">${escapeHtml(p)}</span></div>`).join('');
@@ -1461,6 +1465,7 @@ function wsRenderLinkAudit(host, linkAudit) {
 
   host.innerHTML = `
     ${la.tooLarge ? '<div class="ws-hint">This site has too many pages to check them all, so orphan pages were not checked. The links below come only from the pages that were checked.</div>' : ''}
+    ${hosts.length ? `<div class="ws-hint">This site has no domain set, so links written as full addresses were not checked (${escapeHtml(hostNames)}). If one of these is this site's own address, a page listed below may not be an orphan, and dead links can be missing. Set the domain, then re-score.</div>` : ''}
     <div class="ws-hint">Orphan pages (nothing on the site links to them)</div>
     ${orphans.length
       ? `<div class="ws-aeo-pages">${orphanRows}</div>${orphans.length > CAP ? `<div class="ws-hint">...and ${orphans.length - CAP} more</div>` : ''}`
@@ -1468,7 +1473,7 @@ function wsRenderLinkAudit(host, linkAudit) {
     <div class="ws-hint" style="margin-top:8px;">Broken internal links</div>
     ${broken.length
       ? `<div class="ws-aeo-pages">${brokenRows}</div>${broken.length > CAP ? `<div class="ws-hint">...and ${broken.length - CAP} more</div>` : ''}`
-      : (la.tooLarge ? '<div class="ws-hint">None found on the pages that were checked.</div>' : '<div class="ws-hint">No broken internal links found.</div>')}`;
+      : (partial ? `<div class="ws-hint">None found ${la.tooLarge ? 'on the pages' : 'among the links'} that were checked.</div>` : '<div class="ws-hint">No broken internal links found.</div>')}`;
 }
 
 function wsRenderAeo() {

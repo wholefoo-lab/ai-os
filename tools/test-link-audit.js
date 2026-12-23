@@ -242,6 +242,25 @@ assert(!domainResult.error, 'own-domain fixture never errors');
 assert(domainResult.orphans.length === 0, 'about/index.html is reached via its own-domain absolute link, not an orphan');
 assert(domainResult.brokenLinks.length === 0, 'the own-domain absolute link is not reported broken');
 
+// --- no domain set (how every imported site starts): full addresses may be the site's own, and the report says so ----
+const distNoDomain = path.join(dir, 'no-domain', 'dist');
+write(distNoDomain, 'index.html', '<a href="https://www.acme.com/about/">A</a><a href="HTTP://acme.com:80/gone/">G</a><a href="https://x.com/acme">X</a><a href="mailto:a@b.co">M</a><a href="https:///y">Y</a><a href="//cdn.co/z">Z</a>');
+write(distNoDomain, 'about/index.html', '<p>about</p>');
+const noDomainPages = readPages(distNoDomain, ['index.html', 'about/index.html']);
+const noDomain = LA.auditLinks(distNoDomain, noDomainPages, null);
+assert(JSON.stringify(noDomain.uncheckedHosts) === JSON.stringify(['acme.com', 'x.com']), `the hosts that were not checked are named, most linked first (got ${JSON.stringify(noDomain.uncheckedHosts)})`);
+const withDomain = LA.auditLinks(distNoDomain, noDomainPages, 'acme.com');
+assert(!withDomain.uncheckedHosts.length && !withDomain.orphans.length && withDomain.brokenLinks[0].target === '/gone/', 'with the domain set the same links are checked, and nothing is left unchecked');
+assert(!cleanResult.uncheckedHosts.length, 'a site without a domain and without full addresses has nothing unchecked');
+
+// --- a lone "%": nginx answers 400, whatever is on disk --------------------------------------------
+const distPercent = path.join(dir, 'percent', 'dist');
+write(distPercent, 'index.html', '<a href="100%-wool.html">bad</a><a href="50%25-off.html?a=5%">good</a><a href="caf%C3%A9.html#9%">good</a><a href="old%E9.html">not UTF-8</a>');
+for (const f of ['100%-wool.html', '50%-off.html', 'caf\u00e9.html']) write(distPercent, f, 'x');
+const percent = LA.auditLinks(distPercent, readPages(distPercent, ['index.html', '100%-wool.html', '50%-off.html', 'caf\u00e9.html']));
+assert(JSON.stringify(percent.brokenLinks.map((b) => b.target).sort()) === JSON.stringify(['/100%-wool.html', '/old%E9.html']) && JSON.stringify(percent.orphans) === JSON.stringify(['100%-wool.html']),
+  `a link with a lone % is broken and reaches nothing; %25 and a % after ? or # are fine (got ${JSON.stringify(percent)})`);
+
 // --- the panel: the real dashboard function, run on real results ------------------------------------
 const js = readRepoFile('dashboard/js/web-studio.js');
 const panelStart = js.indexOf('function wsRenderLinkAudit(');
@@ -280,6 +299,14 @@ assert(/>Not checked\.</.test(tooLargeClean) && !/>Not checked\.</.test(cleanMar
 assert(!/No broken internal links found/.test(tooLargeClean) && /on the pages that were checked/.test(tooLargeClean),
   'panel: tooLarge with no broken links says only the checked pages were clean');
 
+// no domain: never reads as clean, names the addresses, and does not claim the orphan check was skipped
+const noDomainMarkup = markup({ ...noDomain, orphans: [] });
+assert(/no domain set/.test(noDomainMarkup) && /acme\.com, x\.com\)/.test(noDomainMarkup) && !/No broken internal links found/.test(noDomainMarkup) && /among the links that were checked/.test(noDomainMarkup),
+  'panel: unchecked full addresses are named, and "no broken links" is not claimed');
+assert(!/no domain set/.test(cleanMarkup) && !/no domain set/.test(markup({ ...cleanResult, uncheckedHosts: undefined })), 'panel: ...and only then');
+const manyHosts = markup({ ...cleanResult, uncheckedHosts: ['a.co', 'b.co', '<img src=y>', 'd.co', 'e.co'] });
+assert(/ and 2 more\)/.test(manyHosts) && !manyHosts.includes('d.co') && !manyHosts.includes('<img src=y>'), 'panel: at most three addresses are named, escaped');
+
 // escaping
 const xssMarkup = markup({ orphans: ['<img src=x>'], brokenLinks: [{ target: '<svg onload=1>', from: ['<script>x</script>'] }] });
 assert(!xssMarkup.includes('<img src=x>') && !xssMarkup.includes('<svg onload=1>') && !xssMarkup.includes('<script>x</script>'),
@@ -300,6 +327,6 @@ assert(js.includes('<div id="wsLinkAudit"></div>')
   && js.includes("wsRenderLinkAudit(document.getElementById('wsLinkAudit'), d.linkAudit);"),
   'panel: wsRenderAeo wires wsRenderLinkAudit into the Links section');
 const appHtml = readRepoFile('dashboard/app.html');
-assert(/web-studio\.js\?v=7/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
+assert(/web-studio\.js\?v=8/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
 
 cleanupAndFinish(dir);
