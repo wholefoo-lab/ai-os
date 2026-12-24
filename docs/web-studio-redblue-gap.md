@@ -40,19 +40,33 @@ numbering, is the working order.
 - [x] **1a** — Stable `@id`s for the Organization/WebSite/WebPage nodes already emitted, referenced (not
   redeclared) by the Article/VideoObject nodes in `articles.js` (section 1)
 - [x] **1b** — Per-page `schemaType` with Product, Service and LocalBusiness nodes (section 1)
-- [ ] **1c** — `validateGraph` structural check for required properties, surfaced as a report-only
-  audit panel (section 1). Rules the operator has already set for it:
-  - People must see it: `schemaProblems` in the page list of the `/aeo` route (`server.js`), and a panel in
-    `dashboard/js/web-studio.js` beside the page-weight and link panels. No `summary.schemaWarnings`.
-  - The panel says "No problems found" only when every block was read. A block that is not valid JSON is a
-    reported problem, not skipped.
-  - Check `@context` on each top-level node. Accept http or https schema.org, with or without a final slash, also
-    inside an array or object. Nodes inside `@graph` inherit it. Unwrap `@graph` wherever it appears.
-  - When `@type` is an array, check every type in it. Look types up as own keys only. Null or non-object entries in
-    an array never crash it.
-  - `null`, `undefined` and non-objects give `[]`. An empty object gives "Node without @type".
-  - Organization needs only `name`: a site with no domain has no `url` by design.
-  - Existing assertions in `tools/test-aeo-audit.js` stay as they are; adding cases is fine.
+- [x] **1c-i** — `validateGraph`-style structural checker for JSON-LD, as a pure, report-only
+  function in `lib/web-studio/validate-graph.js` (section 1). Rules: a single-pass linear finder,
+  separate from the scorer's `jsonLdBlocks()`, tolerant of unquoted/spaced/upper-case/charset-
+  suffixed `type=` and comment-aware; an unclosed block is itself a reported problem; `@context`
+  accepted as http/https schema.org with/without a trailing slash, bare/array/object, inherited
+  into `@graph` only when a node has none of its own, with `@graph` unwrapped at any depth and a
+  `@graph`+`@type` container also checked as a node; `@type` arrays checked entry-by-entry, full
+  schema.org URIs normalized to a bare type name, blank/null entries dropped, own-key-only lookup;
+  missing/null/blank(whitespace)/`[]`/no-usable-entries `@type` → "Node without @type"; `null`/
+  `undefined`/non-objects → no nodes, no problems; `Organization` requires only `name`; `Article`/
+  `BlogPosting`/`TechArticle` require `headline`+`publisher`, not `datePublished`; an explicit
+  stack (no recursion) plus a visited-node cap so pathological nesting/width never crashes or
+  hangs; the exported function never throws. Verified against the real output of `articleLd`,
+  `faqLdObject`, `siteLdObjects` and `pageLdObject`, with and without a domain: zero problems.
+- [ ] **1c-ii** — Surface 1c-i's output: `schemaProblems`/block-count from `auditPage`
+  (`lib/web-studio/aeo-audit.js`) into the page list of the `/aeo` route (`server.js`) and a new
+  panel in `dashboard/js/web-studio.js`, beside the page-weight and link panels (no
+  `summary.schemaWarnings`). Panel says "No problems found" only when every page was read (use
+  `linkAudit.tooLarge`/missing/error as the "not fully read" signal — `/aeo` already computes it),
+  every page's `schemaProblems` is an array, and at least one block exists anywhere on the site;
+  otherwise it says the site could not be fully checked, a page could not be checked, or (zero
+  blocks at all) "No structured data found" — never silently reading as clean. Each problem is
+  shown beside the page it came from, text escaped, capped at 50 rows then "...and N more", tested
+  the way `tools/test-link-audit.js` tests `wsRenderLinkAudit`. Bump `web-studio.js?v=8` → `?v=9`
+  in `dashboard/app.html` and its pin in the new panel test; register that test in
+  `.fallowrc.json`. Existing assertions in `tools/test-aeo-audit.js` stay as they are; adding cases
+  is fine.
 - [x] **3** — Orphan-page and broken-internal-link report over `dist/` (section 3)
 - [ ] **4a** — Answer block (section 4)
 - [ ] **4b** — HowTo block with matching JSON-LD (section 4)
