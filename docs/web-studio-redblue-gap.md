@@ -64,9 +64,17 @@ numbering, is the working order.
   blocks at all) "No structured data found" — never silently reading as clean. Each problem is
   shown beside the page it came from, text escaped, capped at 50 rows then "...and N more", tested
   the way `tools/test-link-audit.js` tests `wsRenderLinkAudit`. Bump `web-studio.js?v=8` → `?v=9`
-  in `dashboard/app.html` and its pin in the new panel test; register that test in
-  `.fallowrc.json`. Existing assertions in `tools/test-aeo-audit.js` stay as they are; adding cases
-  is fine.
+  in `dashboard/app.html` and its pin in `tools/test-link-audit.js` (the last lines); register a new
+  test file in `.fallowrc.json`. Existing assertions in `tools/test-aeo-audit.js` stay as they are;
+  adding cases is fine. Also set by the operator:
+  - Use `auditGraph()` as it is. Do not change `lib/aeo/html-scan.js` or `lib/aeo/readability.js`: the
+    check never changes a score and never fails a build. `auditPage` never throws because of it.
+  - Any reported problem is shown first. "No structured data found" needs zero blocks AND zero problems:
+    after an unexpected failure the block count is 0 too.
+  - A block that is not valid JSON, or is never closed, is shown as a problem, never as clean.
+  - Panel tests: clean, problems, over the cap, a page without the list, not all pages read, link audit
+    missing or failed, no blocks at all, and HTML in a type name.
+  - Live and imported sites are audited too, not only our own output.
 - [x] **3** — Orphan-page and broken-internal-link report over `dist/` (section 3)
 - [ ] **4a** — Answer block (section 4)
 - [ ] **4b** — HowTo block with matching JSON-LD (section 4)

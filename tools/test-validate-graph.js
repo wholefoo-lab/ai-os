@@ -48,6 +48,24 @@ for (const [name, fixture] of [['<script ', '<script '.repeat(350000)], ['<scrip
   assert(Date.now() - t0 < 2000, `1MB+ of unclosed "${name}" does not stall the server (took >2s)`);
 }
 
+// --- read the page the way a browser does ----------------------------------------------------------
+const count = (html) => VG.findLdBlocks(html).length;
+const real = ld({ b: 2 });
+assert(count('<script>var a = "<!--";</script>' + real) === 1, 'a "<!--" inside an ordinary script does not hide the blocks after it');
+assert(count('<script>var a = \'<script type="application/ld+json">x\';</script>') === 0, 'JSON-LD text inside an ordinary script is not a block');
+assert(count('<!-->' + real) === 1 && count('<!--->' + real) === 1, 'an empty comment does not hide the blocks after it');
+assert(count('<scripts type="application/ld+json">') === 0, '<scripts> is another tag');
+assert(count(wrap('data-a="a>b" type="application/ld+json"', '{}')) === 1, 'a ">" inside a quoted attribute does not end the tag');
+assert(count(wrap('data-a="x type=application/ld+json"', '{}')) === 0, 'a type written inside another attribute is not the type');
+assert(count(wrap('type="module" type="application/ld+json"', '{}')) === 0, 'the first type wins, as in a browser');
+assert(VG.findLdBlocks('<script type="application/ld+json">{}</script ><script>1</script>')[0].text === '{}', 'a "</script >" with a space closes the block');
+
+for (const [name, text] of [['<script>', '<script>'], ['<script></script>', '<script></script>'], ['empty comments', '<!---->'], ['quotes', '<script a="'], ['attributes', '<script a=b c '], ['spaces', '<script type                    ']]) {
+  const t0 = Date.now();
+  VG.findLdBlocks(text.repeat(Math.ceil(1e6 / text.length)));
+  assert(Date.now() - t0 < 2000, `1 MB of ${name} is read in one pass (took ${Date.now() - t0} ms)`);
+}
+
 // --- isSchemaOrgContext: http/https, with/without trailing slash, bare/array/object -------------
 for (const ctx of ['https://schema.org', 'http://schema.org/', ['https://schema.org', 'https://example.com/other'], { '@vocab': 'https://schema.org/' }]) {
   assert(VG.isSchemaOrgContext(ctx) === true, `${JSON.stringify(ctx)} is accepted as schema.org`);
@@ -126,11 +144,10 @@ for (const raw of ['null', '42', '"x"', 'true']) {
   assert(VG.auditGraph(page(ld(doc))).problems.length === 0, 'non-object @graph entries are skipped; the one real node is still checked and valid');
 }
 
-// --- {} alone: both problems the shape actually produces, pinned by value --------------------------
+// --- {} alone: one problem, the operator's rule ----------------------------------------------------
 {
   const r = VG.auditGraph(page(ld({})));
-  assert(r.problems.length === 2 && r.problems.includes('Node without @type') && r.problems.includes('Missing @context https://schema.org'),
-    `an empty object reports both missing @context and missing @type (got ${JSON.stringify(r.problems)})`);
+  assert(JSON.stringify(r.problems) === '["Node without @type"]', `an empty object reports exactly "Node without @type" (got ${JSON.stringify(r.problems)})`);
 }
 
 // --- @context inheritance through @graph, at any depth, and per-node override ---------------------
@@ -206,6 +223,29 @@ for (const bad of [undefined, null, 123, {}, '<script type="application/ld+json"
   const r = VG.auditGraph(page(wrap('type="application/ld+json"', JSON.stringify(wide))));
   assert(Date.now() - t0 < 2000, '5,000 valid sibling nodes does not stall (>2s)');
   assert(r.problems.length === 0, `tens-of-thousands-scale valid siblings report zero problems (got ${r.problems.length})`);
+}
+
+// --- a large or deeply nested @context, and a failure in one block --------------------------------
+{
+  const t0 = Date.now();
+  VG.auditGraph(page(ld({ '@context': Array(50000).fill('x'), '@graph': Array(10000).fill({ '@type': 'WebPage' }) })));
+  assert(Date.now() - t0 < 2000, 'a large @context is judged once, not once per node');
+  const deep = wrap('type="application/ld+json"', '{"@type":"WebPage","@context":' + '['.repeat(50000) + ']'.repeat(50000) + '}');
+  const r = VG.auditGraph(page(ld({}), deep));
+  assert(r.blockCount === 2 && JSON.stringify(r.problems) === '["Node without @type","Missing @context https://schema.org"]', `a deeply nested @context does not crash (got ${JSON.stringify(r)})`);
+}
+{
+  const original = Array.isArray;
+  let r;
+  Array.isArray = () => { throw new Error('boom'); };
+  try { r = VG.auditGraph('<script type="application/ld+json">{bad</script>' + ld({})); } finally { Array.isArray = original; }
+  assert(r.blockCount === 2 && JSON.stringify(r.problems) === '["Structured data block is not valid JSON","Structured data check failed unexpectedly"]', `an unexpected failure keeps the block count and the other problems (got ${JSON.stringify(r)})`);
+}
+{
+  const S = 'https://schema.org';
+  const r = VG.auditGraph(page(ld({ '@context': S, '@graph': [{ '@type': 'Product' }, { '@type': 'Organization' }] })));
+  assert(/^Product/.test(r.problems[0]) && /^Organization/.test(r.problems[1]), 'problems come out in page order');
+  for (const type of [5, true, {}]) assert(JSON.stringify(VG.auditGraph(page(ld({ '@context': S, '@type': type }))).problems) === '["Node without @type"]', `@type ${JSON.stringify(type)} is no type`);
 }
 
 // --- the visited-node cap itself: proven RED before being trusted ---------------------------------
