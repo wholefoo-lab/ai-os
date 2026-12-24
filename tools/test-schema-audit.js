@@ -73,7 +73,17 @@ const bothMarkup = markup([page('index.html', ['Structured data block is never c
   { ...cleanLink, tooLarge: true });
 assert(bothMarkup.includes('Structured data block is never closed'),
   'a reported problem is shown even when the site was not fully read');
-assert(!bothMarkup.includes(CANNOT_CHECK), 'the problems branch takes priority over the not-fully-checked hint');
+assert(bothMarkup.includes(CANNOT_CHECK), 'and a partial list says it is partial');
+const oneListMissing = markup([page('index.html', ['Node without @type'], 1), { path: 'about/index.html' }], cleanLink);
+assert(oneListMissing.includes('Node without @type') && oneListMissing.includes(CANNOT_CHECK), 'problems plus a page with no list: both are shown');
+assert(markup([page('index.html', ['Node without @type'], 1)], { error: 'boom' }).includes(CANNOT_CHECK), 'problems plus a failed link audit: both are shown');
+assert(!problemsMarkup.includes(CANNOT_CHECK), 'a complete list does not claim to be partial');
+assert(tooLargeMarkup.includes('No problems in what was checked') && markup([page('index.html', [], 0), null], cleanLink).includes('No structured data in what was checked'),
+  'a partial check says what it found only in what was checked');
+assert(!tooLargeMarkup.includes('Re-score') && missingListMarkup.includes('Re-score'), 're-scoring is suggested only where it can help');
+for (const none of [undefined, null, {}, []]) {
+  assert(markup(none, cleanLink).includes(CANNOT_CHECK), `no page list (${JSON.stringify(none)}) neither crashes nor reads as clean`);
+}
 
 // 10. wiring: the route forwards the two new fields, the dashboard wires the panel, version bumped
 const src = serverSource();

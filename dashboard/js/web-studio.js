@@ -1479,8 +1479,7 @@ function wsRenderLinkAudit(host, linkAudit) {
 // Report-only, never scored (docs/web-studio-redblue-gap.md item 1c-ii). Any reported problem is
 // shown first, even on a site that was otherwise fully read — auditGraph() can report a problem
 // (e.g. "Too much structured data to check — stopped early") on a page that still counts as checked.
-// Only once there are zero problems anywhere do the three gating checks (not fully read, a page
-// missing its list, zero blocks at all) decide what the empty state says.
+// When something was not checked, that is said above the list too: a partial list must never look complete.
 function wsRenderSchemaAudit(host, pages, linkAudit) {
   if (!host) return;
   const list = Array.isArray(pages) ? pages : [];
@@ -1489,29 +1488,24 @@ function wsRenderSchemaAudit(host, pages, linkAudit) {
     if (!p || !Array.isArray(p.schemaProblems)) continue;
     for (const problem of p.schemaProblems) rows.push({ path: p.path, problem });
   }
-  if (rows.length) {
-    const CAP = 50;
-    const shown = rows.slice(0, CAP).map((r) => `
-      <div class="ws-aeo-page">
-        <span class="ws-aeo-page-path">${escapeHtml(String(r.path))}</span>
-        <span class="ws-hint">${escapeHtml(String(r.problem))}</span>
-      </div>`).join('');
-    const more = rows.length - CAP;
-    const tail = more > 0 ? `<div class="ws-hint">...and ${more} more</div>` : '';
-    const html = `<div class="ws-aeo-pages">${shown}</div>${tail}`;
-    host.innerHTML = html;
-    return;
-  }
-  const notFullyRead = !linkAudit || !!linkAudit.error || !!linkAudit.tooLarge;
-  const everyPageChecked = list.length > 0 && list.every((p) => p && Array.isArray(p.schemaProblems));
-  if (notFullyRead || !everyPageChecked) {
-    host.innerHTML = '<div class="ws-hint">The site could not be fully checked for structured data. Re-score to try again.</div>';
-    return;
-  }
-  const totalBlocks = list.reduce((n, p) => n + (Number(p.schemaBlockCount) || 0), 0);
-  host.innerHTML = totalBlocks > 0
-    ? '<div class="ws-hint">No problems found.</div>'
-    : '<div class="ws-hint">No structured data found.</div>';
+  const la = linkAudit || { error: 'missing' };
+  let gap = '';
+  if (la.tooLarge) gap = 'some of its pages were not read. The result covers only the pages that were.';
+  else if (la.error) gap = 'there is no way to tell whether every page was read.';
+  else if (!list.length || !list.every((p) => p && Array.isArray(p.schemaProblems))) gap = 'the check has no result for some pages. Re-score to try again.';
+  const CAP = 50;
+  const shown = rows.slice(0, CAP).map((r) => `
+    <div class="ws-aeo-page">
+      <span class="ws-aeo-page-path">${escapeHtml(String(r.path))}</span>
+      <span class="ws-hint">${escapeHtml(String(r.problem))}</span>
+    </div>`).join('');
+  const blocks = list.reduce((n, p) => n + (Number(p && p.schemaBlockCount) || 0), 0);
+  const nothing = `${blocks > 0 ? 'No problems' : 'No structured data'} ${gap ? 'in what was checked' : 'found'}.`;
+  host.innerHTML = `
+    ${gap ? `<div class="ws-hint">This site could not be fully checked for structured data: ${escapeHtml(gap)}</div>` : ''}
+    ${rows.length
+      ? `<div class="ws-aeo-pages">${shown}</div>${rows.length > CAP ? `<div class="ws-hint">...and ${rows.length - CAP} more</div>` : ''}`
+      : `<div class="ws-hint">${escapeHtml(nothing)}</div>`}`;
 }
 
 function wsRenderAeo() {

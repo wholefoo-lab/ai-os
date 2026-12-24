@@ -76,6 +76,12 @@ t('auditPage surfaces auditGraph()\'s problems and block count for a bad JSON-LD
   assert.ok(r.schemaProblems.length > 0, 'expected at least one problem for a bare Article node');
 });
 
+t('a problem repeated on one page is one line with a count, however often it occurs', () => {
+  const html = doc({ ld: { '@context': 'https://schema.org', '@graph': [...Array(19000).fill({ '@type': 'Event', name: 'E', startDate: 'x' }), { '@type': 'Product' }] } });
+  assert.deepStrictEqual(A.auditPage('big.html', html).schemaProblems,
+    ['Event is missing required property "location" (19000 times)', 'Product is missing required property "name"']);
+});
+
 t('auditPage reports no structured-data problems and zero blocks when there is none', () => {
   const html = doc({ body: PROSE });
   const r = A.auditPage('none.html', html);
