@@ -39,8 +39,9 @@ numbering, is the working order.
 
 - [x] **1a** — Stable `@id`s for the Organization/WebSite/WebPage nodes already emitted, referenced (not
   redeclared) by the Article/VideoObject nodes in `articles.js` (section 1)
-- [ ] **1b** — Per-page `schemaType` with Product, Service and LocalBusiness nodes, plus a structural check
-  for required properties (section 1)
+- [x] **1b** — Per-page `schemaType` with Product, Service and LocalBusiness nodes (section 1)
+- [ ] **1c** — `validateGraph` structural check for required properties, surfaced as a report-only
+  audit panel (section 1)
 - [x] **3** — Orphan-page and broken-internal-link report over `dist/` (section 3)
 - [ ] **4a** — Answer block (section 4)
 - [ ] **4b** — HowTo block with matching JSON-LD (section 4)
