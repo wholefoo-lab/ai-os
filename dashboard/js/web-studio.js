@@ -833,6 +833,13 @@ function wsRenderContentForm(plan) {
         out.push(wsCField('Body', `${base}.body`, s.body, true));
         out.push(wsCField('Email', `${base}.email`, s.email));
       }
+      if (s.type === 'answer') {
+        out.push(wsCField('Direct answer', `${base}.body`, s.body, true));
+        if (!(s.heading || '').trim() && !(s.body || '').trim()) {
+          out.push('<p class="ws-hint">Write the question people ask, ending with ?, then answer it in one or two sentences.</p>');
+        }
+        out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveAnswerSection(${i}, ${j})">Remove</button>`);
+      }
       if (s.type === 'testimonials') (s.items || []).forEach((it, k) => {
         out.push(wsCField(`Quote ${k + 1}`, `${base}.items.${k}.quote`, it.quote, true));
         out.push(wsCField(`Quote ${k + 1} — name`, `${base}.items.${k}.name`, it.name));
@@ -864,6 +871,7 @@ function wsRenderContentForm(plan) {
         out.push(wsCField(`Step ${k + 1} — text`, `${base}.items.${k}.body`, it.body, true));
       });
     });
+    out.push(`<button class="btn btn-sm" onclick="wsAddAnswerBlock(${i})">Add answer block</button>`);
     out.push('</div>');
   });
   // Dynamic pages: one template page + pasted rows → N static pages at build time. Inputs use
@@ -935,6 +943,29 @@ function wsCollectContent() {
     wsSetByPath(plan, el.getAttribute('data-path'), el.value);
   });
   return plan;
+}
+
+// Add/remove an answer block (docs/web-studio-redblue-gap.md item 4a-ii). Neither saves nor
+// rebuilds — both collect whatever is typed but not yet saved (wsCollectContent), mutate only the
+// targeted page's sections, and redraw. Nothing reaches the server until the Save button is pressed.
+function wsAddAnswerBlock(pageIdx) {
+  const plan = wsCollectContent();
+  const page = (plan.pages || [])[pageIdx];
+  if (!page) return;
+  const sections = (page.sections = page.sections || []);
+  const heroAt = sections.findIndex((s) => s && s.type === 'hero');
+  const at = heroAt === -1 ? 0 : heroAt + 1;
+  sections.splice(at, 0, { type: 'answer', heading: '', body: '' });
+  wsState.plan = plan;
+  wsRenderContentForm(plan);
+}
+
+function wsRemoveAnswerSection(pageIdx, sectionIdx) {
+  const plan = wsCollectContent();
+  const sections = ((plan.pages || [])[pageIdx] || {}).sections || [];
+  if (sections[sectionIdx] && sections[sectionIdx].type === 'answer') sections.splice(sectionIdx, 1);
+  wsState.plan = plan;
+  wsRenderContentForm(plan);
 }
 
 async function wsSaveContent() {

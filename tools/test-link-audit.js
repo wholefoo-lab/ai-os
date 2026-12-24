@@ -327,6 +327,6 @@ assert(js.includes('<div id="wsLinkAudit"></div>')
   && js.includes("wsRenderLinkAudit(document.getElementById('wsLinkAudit'), d.linkAudit);"),
   'panel: wsRenderAeo wires wsRenderLinkAudit into the Links section');
 const appHtml = readRepoFile('dashboard/app.html');
-assert(/web-studio\.js\?v=9/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
+assert(/web-studio\.js\?v=10/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
 
 cleanupAndFinish(dir);

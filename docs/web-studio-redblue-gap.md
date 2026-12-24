@@ -76,7 +76,16 @@ numbering, is the working order.
     missing or failed, no blocks at all, and HTML in a type name.
   - Live and imported sites are audited too, not only our own output.
 - [x] **3** — Orphan-page and broken-internal-link report over `dist/` (section 3)
-- [ ] **4a** — Answer block (section 4)
+- [x] **4a-i** — Answer block: `SECTIONS.answer` renderer (heading + body, escaped, renders nothing
+  when both are blank) and `aeo-emit.js`'s `faqLdObject` extended (not duplicated) to fold an answer
+  section's question/answer into the page's single `FAQPage` node, in page order alongside any `faq`
+  items, only when heading+body both have content and the heading ends with "?" — never a second
+  `QAPage` node (section 4)
+- [x] **4a-ii** — Content editor support for answer blocks: `wsRenderContentForm` always shows the
+  Heading/"Direct answer" fields (even empty) plus a hint for a fresh block; "Add answer block" (after
+  the hero, else first) and "Remove" (answer blocks only) buttons, both collecting unsaved edits via
+  `wsCollectContent()` before mutating and redrawing, never saving/building until the existing Save
+  button is pressed (section 4)
 - [ ] **4b** — HowTo block with matching JSON-LD (section 4)
 - [ ] **4c** — Comparison block that requires a disclosure (section 4)
 - [ ] **4d** — Sources block (section 4)

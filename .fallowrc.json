@@ -19,6 +19,7 @@
     "tools/test-okf.js",
     "tools/test-leads.js",
     "tools/test-sections.js",
+    "tools/test-content-editor.js",
     "tools/test-funnel-dynamic.js",
     "tools/test-all.js",
     "tools/check-copy-drift.js",

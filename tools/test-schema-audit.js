@@ -93,6 +93,6 @@ assert(js.includes('<div id="wsSchemaAudit"></div>')
   && js.includes("wsRenderSchemaAudit(document.getElementById('wsSchemaAudit'), d.pages, d.linkAudit);"),
   'wsRenderAeo wires wsRenderSchemaAudit into the Structured data section');
 const appHtml = readRepoFile('dashboard/app.html');
-assert(/web-studio\.js\?v=9/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
+assert(/web-studio\.js\?v=10/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
 
 done();
