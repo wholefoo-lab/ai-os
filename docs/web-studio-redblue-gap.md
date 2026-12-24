@@ -41,7 +41,18 @@ numbering, is the working order.
   redeclared) by the Article/VideoObject nodes in `articles.js` (section 1)
 - [x] **1b** — Per-page `schemaType` with Product, Service and LocalBusiness nodes (section 1)
 - [ ] **1c** — `validateGraph` structural check for required properties, surfaced as a report-only
-  audit panel (section 1)
+  audit panel (section 1). Rules the operator has already set for it:
+  - People must see it: `schemaProblems` in the page list of the `/aeo` route (`server.js`), and a panel in
+    `dashboard/js/web-studio.js` beside the page-weight and link panels. No `summary.schemaWarnings`.
+  - The panel says "No problems found" only when every block was read. A block that is not valid JSON is a
+    reported problem, not skipped.
+  - Check `@context` on each top-level node. Accept http or https schema.org, with or without a final slash, also
+    inside an array or object. Nodes inside `@graph` inherit it. Unwrap `@graph` wherever it appears.
+  - When `@type` is an array, check every type in it. Look types up as own keys only. Null or non-object entries in
+    an array never crash it.
+  - `null`, `undefined` and non-objects give `[]`. An empty object gives "Node without @type".
+  - Organization needs only `name`: a site with no domain has no `url` by design.
+  - Existing assertions in `tools/test-aeo-audit.js` stay as they are; adding cases is fine.
 - [x] **3** — Orphan-page and broken-internal-link report over `dist/` (section 3)
 - [ ] **4a** — Answer block (section 4)
 - [ ] **4b** — HowTo block with matching JSON-LD (section 4)
