@@ -4154,6 +4154,7 @@ app.get('/api/web-studio/sites/:id/aeo', requireClientOrAdmin, (req, res) => {
     pages: audit.pages.map((p) => ({
       path: p.path, score: p.score, grade: p.grade,
       recommendations: p.recommendations, signals: p.signals,
+      schemaProblems: p.schemaProblems, schemaBlockCount: p.schemaBlockCount,
     })),
     fixes,
     fixable: !!plan,

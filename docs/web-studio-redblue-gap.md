@@ -54,7 +54,7 @@ numbering, is the working order.
   stack (no recursion) plus a visited-node cap so pathological nesting/width never crashes or
   hangs; the exported function never throws. Verified against the real output of `articleLd`,
   `faqLdObject`, `siteLdObjects` and `pageLdObject`, with and without a domain: zero problems.
-- [ ] **1c-ii** — Surface 1c-i's output: `schemaProblems`/block-count from `auditPage`
+- [x] **1c-ii** — Surface 1c-i's output: `schemaProblems`/block-count from `auditPage`
   (`lib/web-studio/aeo-audit.js`) into the page list of the `/aeo` route (`server.js`) and a new
   panel in `dashboard/js/web-studio.js`, beside the page-weight and link panels (no
   `summary.schemaWarnings`). Panel says "No problems found" only when every page was read (use

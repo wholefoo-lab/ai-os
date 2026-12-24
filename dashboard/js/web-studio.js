@@ -1476,6 +1476,44 @@ function wsRenderLinkAudit(host, linkAudit) {
       : (partial ? `<div class="ws-hint">None found ${la.tooLarge ? 'on the pages' : 'among the links'} that were checked.</div>` : '<div class="ws-hint">No broken internal links found.</div>')}`;
 }
 
+// Report-only, never scored (docs/web-studio-redblue-gap.md item 1c-ii). Any reported problem is
+// shown first, even on a site that was otherwise fully read — auditGraph() can report a problem
+// (e.g. "Too much structured data to check — stopped early") on a page that still counts as checked.
+// Only once there are zero problems anywhere do the three gating checks (not fully read, a page
+// missing its list, zero blocks at all) decide what the empty state says.
+function wsRenderSchemaAudit(host, pages, linkAudit) {
+  if (!host) return;
+  const list = Array.isArray(pages) ? pages : [];
+  const rows = [];
+  for (const p of list) {
+    if (!p || !Array.isArray(p.schemaProblems)) continue;
+    for (const problem of p.schemaProblems) rows.push({ path: p.path, problem });
+  }
+  if (rows.length) {
+    const CAP = 50;
+    const shown = rows.slice(0, CAP).map((r) => `
+      <div class="ws-aeo-page">
+        <span class="ws-aeo-page-path">${escapeHtml(String(r.path))}</span>
+        <span class="ws-hint">${escapeHtml(String(r.problem))}</span>
+      </div>`).join('');
+    const more = rows.length - CAP;
+    const tail = more > 0 ? `<div class="ws-hint">...and ${more} more</div>` : '';
+    const html = `<div class="ws-aeo-pages">${shown}</div>${tail}`;
+    host.innerHTML = html;
+    return;
+  }
+  const notFullyRead = !linkAudit || !!linkAudit.error || !!linkAudit.tooLarge;
+  const everyPageChecked = list.length > 0 && list.every((p) => p && Array.isArray(p.schemaProblems));
+  if (notFullyRead || !everyPageChecked) {
+    host.innerHTML = '<div class="ws-hint">The site could not be fully checked for structured data. Re-score to try again.</div>';
+    return;
+  }
+  const totalBlocks = list.reduce((n, p) => n + (Number(p.schemaBlockCount) || 0), 0);
+  host.innerHTML = totalBlocks > 0
+    ? '<div class="ws-hint">No problems found.</div>'
+    : '<div class="ws-hint">No structured data found.</div>';
+}
+
 function wsRenderAeo() {
   const host = wsAeoHost();
   if (!host) return;
@@ -1548,9 +1586,13 @@ function wsRenderAeo() {
     <div id="wsPageWeight"></div>
 
     <h4 class="ws-aeo-h">Links</h4>
-    <div id="wsLinkAudit"></div>`;
+    <div id="wsLinkAudit"></div>
+
+    <h4 class="ws-aeo-h">Structured data</h4>
+    <div id="wsSchemaAudit"></div>`;
   wsRenderPageWeight(document.getElementById('wsPageWeight'), d.pageWeight);
   wsRenderLinkAudit(document.getElementById('wsLinkAudit'), d.linkAudit);
+  wsRenderSchemaAudit(document.getElementById('wsSchemaAudit'), d.pages, d.linkAudit);
 
   const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   on('wsAeoRefresh', 'click', wsLoadAeo);

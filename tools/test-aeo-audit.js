@@ -63,6 +63,26 @@ t('ignores non-HTML files and survives an empty site', () => {
   assert.strictEqual(A.auditSite(null).summary.pages, 0);
 });
 
+// ---------- structured-data check (docs/web-studio-redblue-gap.md item 1c-ii) ---------------------
+// auditPage() surfaces auditGraph()'s own output (item 1c-i) unchanged, never mutating a score.
+const { auditGraph } = require('../lib/web-studio/validate-graph');
+
+t('auditPage surfaces auditGraph()\'s problems and block count for a bad JSON-LD block', () => {
+  const html = doc({ ld: { '@type': 'Article' } }); // missing headline/publisher
+  const r = A.auditPage('bad.html', html);
+  const expected = auditGraph(html);
+  assert.deepStrictEqual(r.schemaProblems, expected.problems);
+  assert.strictEqual(r.schemaBlockCount, expected.blockCount);
+  assert.ok(r.schemaProblems.length > 0, 'expected at least one problem for a bare Article node');
+});
+
+t('auditPage reports no structured-data problems and zero blocks when there is none', () => {
+  const html = doc({ body: PROSE });
+  const r = A.auditPage('none.html', html);
+  assert.deepStrictEqual(r.schemaProblems, []);
+  assert.strictEqual(r.schemaBlockCount, 0);
+});
+
 // ---------- fix proposals -------------------------------------------------------------------------
 const planWith = (over = {}) => Object.assign({
   siteName: 'Truth Counters',
