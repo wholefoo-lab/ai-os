@@ -189,4 +189,54 @@ t('LocalBusiness: partial address keeps only the supplied sub-key', () => {
   assert.deepStrictEqual(ld.address, { '@type': 'PostalAddress', streetAddress: 'x' });
 });
 
+// ---- only supplied facts, written cleanly (what the first version got wrong) ----
+
+const ld = (schemaType, schemaData, page = {}) => aeoEmit.pageLdObject(basePlan(), { path: '/x', title: 'T', schemaType, schemaData, ...page });
+
+t('availability: every usual way of writing a real value gives the same address', () => {
+  for (const v of ['OutOfStock', 'outofstock', 'Out Of Stock', 'out-of-stock', 'https://schema.org/OutOfStock/', 'http://www.schema.org/OutOfStock', 'schema.org/OutOfStock']) {
+    assert.strictEqual(ld('Product', { price: 5, currency: 'USD', availability: v }).offers.availability, 'https://schema.org/OutOfStock', v);
+  }
+});
+
+t('availability: anything else is left out, and the offer stays', () => {
+  for (const v of ['banana', 'https://schema.org/', 'constructor', '', {}, 1, null]) {
+    assert.deepStrictEqual(ld('Product', { price: 5, currency: 'USD', availability: v }).offers, { '@type': 'Offer', price: 5, priceCurrency: 'USD' }, String(v));
+  }
+});
+
+t('a typed node with no supplied name has no name, never "Page"', () => {
+  for (const type of ['Product', 'Service', 'LocalBusiness']) {
+    for (const title of ['', '  ', undefined]) assert.ok(!('name' in ld(type, { name: '' }, { title })), type);
+    assert.strictEqual(ld(type, { name: ' Real ' }).name, 'Real');
+    assert.strictEqual(ld(type, {}).name, 'T');
+  }
+  assert.strictEqual(aeoEmit.pageLdObject(basePlan(), { path: '/x' }).name, 'Page', 'the plain WebPage changed');
+});
+
+t('supplied text is trimmed, and a non-fact is not published', () => {
+  const p = ld('Product', { brand: {}, sku: false, price: ' 19 ', currency: ' USD ' });
+  assert.ok(!('brand' in p) && !('sku' in p));
+  assert.deepStrictEqual(p.offers, { '@type': 'Offer', price: '19', priceCurrency: 'USD' });
+  assert.deepStrictEqual(ld('Service', { areaServed: ' Boston ' }).areaServed, ['Boston']);
+});
+
+t('LocalBusiness: blank opening hours are dropped, and a plain-text address is kept', () => {
+  assert.deepStrictEqual(ld('LocalBusiness', { openingHours: ['Mo-Fr 09:00-17:00', ''] }).openingHours, ['Mo-Fr 09:00-17:00']);
+  assert.ok(!('openingHours' in ld('LocalBusiness', { openingHours: ['', ' '] })));
+  assert.strictEqual(ld('LocalBusiness', { address: ' 1 Main St ' }).address, '1 Main St');
+  assert.ok(!('address' in ld('LocalBusiness', { address: { streetAddress: ' ' } })));
+  assert.ok(!('geo' in ld('LocalBusiness', { latitude: '  ', longitude: 1 })));
+});
+
+t('a dataset row with nothing filled in publishes nothing invented (through the real page expansion)', () => {
+  const { expandDynamicPages } = require('../lib/web-studio/pipeline');
+  const [page] = expandDynamicPages({ pages: [], dynamic: { pathPrefix: 'shops', items: [{ slug: 'boston' }],
+    template: { title: '{{name}}', schemaType: 'LocalBusiness', schemaData: { name: '{{name}}', phone: '{{phone}}', latitude: '{{lat}}', longitude: '{{lng}}', openingHours: ['{{h}}'], address: { streetAddress: '{{street}}' } } } } }).pages;
+  assert.deepStrictEqual(aeoEmit.pageLdObject(basePlan(), page), {
+    '@context': 'https://schema.org', '@type': 'LocalBusiness', url: 'https://x.com/shops/boston/',
+    '@id': 'https://x.com/shops/boston/#webpage', parentOrganization: { '@id': aeoEmit.organizationId(basePlan()) },
+  });
+});
+
 finish();
