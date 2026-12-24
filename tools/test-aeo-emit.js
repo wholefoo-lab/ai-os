@@ -1,0 +1,192 @@
+// tools/test-aeo-emit.js
+// pageLdObject's optional page.schemaType ('Product' | 'Service' | 'LocalBusiness') branches, plus
+// the no-schemaType default staying byte-identical to today. See docs/web-studio-redblue-gap.md 1b.
+'use strict';
+const assert = require('assert');
+const aeoEmit = require('../lib/web-studio/aeo-emit');
+const { t, finish } = require('./test-util').makeRunner();
+
+console.log('aeo-emit');
+
+function basePlan(extra = {}) {
+  return {
+    siteName: 'Demo',
+    domain: 'x.com',
+    pages: [{ path: '/', title: 'Home', sections: [] }],
+    ...extra,
+  };
+}
+
+// ---- default (no schemaType) ----
+
+t('default page with a domain is a plain WebPage, byte-identical to today', () => {
+  const plan = basePlan();
+  const page = { path: '/about', title: 'About', description: 'About us' };
+  assert.deepStrictEqual(aeoEmit.pageLdObject(plan, page), {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: 'About',
+    url: 'https://x.com/about/',
+    '@id': 'https://x.com/about/#webpage',
+    description: 'About us',
+  });
+});
+
+t('default page with no domain omits url/@id', () => {
+  const plan = basePlan({ domain: undefined });
+  const page = { path: '/about', title: 'About' };
+  assert.deepStrictEqual(aeoEmit.pageLdObject(plan, page), {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: 'About',
+  });
+});
+
+// ---- Product ----
+
+t('Product: brand + sku + price + currency supplied, no availability key', () => {
+  const plan = basePlan();
+  const page = { path: '/p', title: 'Widget', schemaType: 'Product', schemaData: { brand: 'Acme', sku: 'W-1', price: 19.99, currency: 'USD' } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.strictEqual(ld['@type'], 'Product');
+  assert.deepStrictEqual(ld.brand, { '@type': 'Brand', name: 'Acme' });
+  assert.strictEqual(ld.sku, 'W-1');
+  assert.deepStrictEqual(ld.offers, { '@type': 'Offer', price: 19.99, priceCurrency: 'USD' });
+  assert.ok(!('availability' in ld.offers));
+});
+
+t('Product: price 0 + currency still produces an offer (0 is a value)', () => {
+  const plan = basePlan();
+  const page = { path: '/p', title: 'Free thing', schemaType: 'Product', schemaData: { price: 0, currency: 'USD' } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.ok(ld.offers, 'offers missing for price 0');
+  assert.strictEqual(ld.offers.price, 0);
+});
+
+t('Product: price without currency produces no offers key', () => {
+  const plan = basePlan();
+  const page = { path: '/p', title: 'Widget', schemaType: 'Product', schemaData: { price: 10 } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.ok(!('offers' in ld));
+});
+
+t('Product: currency without price produces no offers key', () => {
+  const plan = basePlan();
+  const page = { path: '/p', title: 'Widget', schemaType: 'Product', schemaData: { currency: 'USD' } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.ok(!('offers' in ld));
+});
+
+t('Product: availability "OutOfStock" normalizes to the fully-qualified form', () => {
+  const plan = basePlan();
+  const page = { path: '/p', title: 'Widget', schemaType: 'Product', schemaData: { price: 5, currency: 'USD', availability: 'OutOfStock' } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.strictEqual(ld.offers.availability, 'https://schema.org/OutOfStock');
+});
+
+t('Product: padded fully-qualified availability normalizes identically', () => {
+  const plan = basePlan();
+  const page = { path: '/p', title: 'Widget', schemaType: 'Product', schemaData: { price: 5, currency: 'USD', availability: '  https://schema.org/OutOfStock  ' } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.strictEqual(ld.offers.availability, 'https://schema.org/OutOfStock');
+});
+
+t('Product: no schemaData at all gives a bare Product node', () => {
+  const plan = basePlan();
+  const page = { path: '/p', title: 'Widget', schemaType: 'Product' };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.ok(!('brand' in ld) && !('sku' in ld) && !('offers' in ld));
+});
+
+// ---- Service ----
+
+t('Service: provider is an @id reference to the Organization, never redeclared', () => {
+  const plan = basePlan();
+  const orgId = aeoEmit.organizationId(plan);
+  const page = { path: '/s', title: 'Plumbing', schemaType: 'Service', schemaData: { areaServed: ['Boston'] } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.deepStrictEqual(ld.provider, { '@id': orgId });
+  assert.ok(!('name' in ld.provider), 'provider was redeclared with a name instead of referenced by @id');
+});
+
+t('Service: no domain but a siteName falls back to an inline Organization', () => {
+  const plan = basePlan({ domain: undefined });
+  const page = { path: '/s', title: 'Plumbing', schemaType: 'Service' };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.deepStrictEqual(ld.provider, { '@type': 'Organization', name: 'Demo' });
+});
+
+t('Service: no domain and no siteName omits provider entirely', () => {
+  const plan = basePlan({ domain: undefined, siteName: undefined });
+  const page = { path: '/s', title: 'Plumbing', schemaType: 'Service' };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.ok(!('provider' in ld));
+});
+
+t('Service: areaServed filters out blank/null entries', () => {
+  const plan = basePlan();
+  const page = { path: '/s', title: 'Plumbing', schemaType: 'Service', schemaData: { areaServed: ['', 'Boston', null] } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.deepStrictEqual(ld.areaServed, ['Boston']);
+});
+
+t('Service: areaServed entirely blank gives no areaServed key', () => {
+  const plan = basePlan();
+  const page = { path: '/s', title: 'Plumbing', schemaType: 'Service', schemaData: { areaServed: ['', null] } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.ok(!('areaServed' in ld));
+});
+
+// ---- LocalBusiness ----
+
+t('LocalBusiness: full schemaData, including latitude 0 still building geo', () => {
+  const plan = basePlan();
+  const page = {
+    path: '/biz', title: 'Fallback Name', schemaType: 'LocalBusiness',
+    schemaData: {
+      name: 'My Shop',
+      address: { streetAddress: '1 Main St', addressLocality: 'Boston', addressRegion: 'MA', postalCode: '02101', addressCountry: 'US' },
+      phone: '+1-555-0100',
+      latitude: 0,
+      longitude: -71.06,
+      openingHours: 'Mo-Fr 09:00-17:00',
+    },
+  };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.strictEqual(ld.name, 'My Shop');
+  assert.deepStrictEqual(ld.address, { '@type': 'PostalAddress', streetAddress: '1 Main St', addressLocality: 'Boston', addressRegion: 'MA', postalCode: '02101', addressCountry: 'US' });
+  assert.strictEqual(ld.telephone, '+1-555-0100');
+  assert.deepStrictEqual(ld.geo, { '@type': 'GeoCoordinates', latitude: 0, longitude: -71.06 });
+  assert.strictEqual(ld.openingHours, 'Mo-Fr 09:00-17:00');
+  assert.deepStrictEqual(ld.parentOrganization, { '@id': aeoEmit.organizationId(plan) });
+});
+
+t('LocalBusiness: blank latitude (dynamic-page substitution shape) omits geo entirely', () => {
+  const plan = basePlan();
+  const page = { path: '/biz', title: 'Shop', schemaType: 'LocalBusiness', schemaData: { latitude: '', longitude: '40.1' } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.ok(!('geo' in ld));
+});
+
+t('LocalBusiness: no data.name falls back to page.title', () => {
+  const plan = basePlan();
+  const page = { path: '/biz', title: 'Fallback Name', schemaType: 'LocalBusiness' };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.strictEqual(ld.name, 'Fallback Name');
+});
+
+t('LocalBusiness: no domain and no siteName omits parentOrganization entirely, not {@id: null}', () => {
+  const plan = basePlan({ domain: undefined, siteName: undefined });
+  const page = { path: '/biz', title: 'Shop', schemaType: 'LocalBusiness' };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.ok(!('parentOrganization' in ld));
+});
+
+t('LocalBusiness: partial address keeps only the supplied sub-key', () => {
+  const plan = basePlan();
+  const page = { path: '/biz', title: 'Shop', schemaType: 'LocalBusiness', schemaData: { address: { streetAddress: 'x' } } };
+  const ld = aeoEmit.pageLdObject(plan, page);
+  assert.deepStrictEqual(ld.address, { '@type': 'PostalAddress', streetAddress: 'x' });
+});
+
+finish();
