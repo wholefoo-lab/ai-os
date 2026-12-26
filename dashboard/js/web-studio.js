@@ -879,12 +879,12 @@ function wsRenderContentForm(plan) {
       if (s.type === 'sources') {
         (Array.isArray(s.items) ? s.items : []).forEach((it, k) => {
           out.push(wsCField(`Source ${k + 1} — title`, `${base}.items.${k}.title`, it && it.title));
-          out.push(wsCField(`Source ${k + 1} — url`, `${base}.items.${k}.url`, it && it.url));
-          out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveSourceItem(${i}, ${j}, ${k})">Remove</button>`);
+          out.push(wsCField(`Source ${k + 1} — web address`, `${base}.items.${k}.url`, it && it.url));
+          out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveSourceItem(${i}, ${j}, ${k})">Remove source ${k + 1}</button>`);
         });
         out.push(`<button class="btn btn-sm" onclick="wsAddSourceItem(${i}, ${j})">Add source</button>`);
-        out.push('<p class="ws-hint">List only sources this page actually used — never invent one.</p>');
-        out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveSourcesSection(${i}, ${j})">Remove</button>`);
+        out.push('<p class="ws-hint">List only sources this page really used. Start each address with https://, or it will not be a link.</p>');
+        out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveSourcesSection(${i}, ${j})">Remove sources block</button>`);
       }
       if (s.type === 'testimonials') (s.items || []).forEach((it, k) => {
         out.push(wsCField(`Quote ${k + 1}`, `${base}.items.${k}.quote`, it.quote, true));
@@ -1059,6 +1059,8 @@ function wsAddSourceItem(pageIdx, sectionIdx) {
   if (!section || section.type !== 'sources') return;
   (section.items = Array.isArray(section.items) ? section.items : []).push({ title: '', url: '' });
   wsRedrawContent(plan);
+  const field = document.querySelector(`#wsContentPane [data-path="pages.${pageIdx}.sections.${sectionIdx}.items.${section.items.length - 1}.title"]`);
+  if (field) field.focus();
 }
 
 function wsRemoveSourceItem(pageIdx, sectionIdx, itemIdx) {

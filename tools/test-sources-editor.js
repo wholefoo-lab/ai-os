@@ -58,9 +58,10 @@ h1.api.wsRenderContentForm(emptyPlan);
 assert(h1.pane.innerHTML.includes('data-path="pages.0.sections.0.heading"'), 'the heading field is present even when blank');
 assert(h1.pane.innerHTML.includes('data-path="pages.0.sections.0.items.0.title"'), 'the row title field is present even when blank');
 assert(h1.pane.innerHTML.includes('data-path="pages.0.sections.0.items.0.url"'), 'the row url field is present even when blank');
-assert(h1.pane.innerHTML.includes('List only sources this page actually used'), 'the hint is shown');
+assert(h1.pane.innerHTML.includes('List only sources this page really used. Start each address with https://'), 'the hint is shown');
 assert(h1.pane.innerHTML.includes('wsRemoveSourceItem(0, 0, 0)'), 'a per-row Remove button targets this row');
 assert(h1.pane.innerHTML.includes('wsAddSourceItem(0, 0)'), 'an Add source button is offered for this block');
+assert(h1.pane.innerHTML.includes('>Remove source 1<') && h1.pane.innerHTML.includes('>Remove sources block<'), 'the two Remove buttons say what they remove');
 assert(h1.pane.innerHTML.includes('wsRemoveSourcesSection(0, 0)'), 'a block Remove button targets this block');
 assert(h1.pane.innerHTML.includes('wsAddSourcesBlock(0)'), 'an Add sources block button is offered for the page');
 
@@ -123,6 +124,13 @@ const h5 = harness(srcPage, [{ path: 'pages.0.sections.0.items.0.title', value: 
 h5.api.wsAddSourceItem(0, 0);
 const items5 = h5.wsState.plan.pages[0].sections[0].items;
 assert(items5.length === 3 && items5[2].title === '' && items5[2].url === '', 'Add source appends an empty row');
+assert(h5.focused.join() === 'data-path="pages.0.sections.0.items.2.title"', 'and moves to it');
+for (const items of [undefined, null, 'x', {}]) {
+  const h = harness({ pages: [{ path: '/', sections: [{ type: 'sources', items }] }] });
+  h.api.wsRenderContentForm(h.wsState.plan);
+  h.api.wsAddSourceItem(0, 0);
+  assert(h.wsState.plan.pages[0].sections[0].items.length === 1, `Add source works when items is ${JSON.stringify(items)}`);
+}
 assert(items5[0].title === 'First (unsaved)', 'Add source preserves unsaved typing elsewhere in the block');
 
 const h6 = harness(srcPage, [{ path: 'pages.0.sections.0.items.1.title', value: 'Second (unsaved)' }]);
