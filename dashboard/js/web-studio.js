@@ -851,7 +851,7 @@ function wsRenderContentForm(plan) {
     (page.sections || []).forEach((s, j) => {
       const base = `pages.${i}.sections.${j}`;
       out.push(`<div class="ws-cfield" style="border-top:1px dashed var(--border,#2a2a3a);padding-top:8px;margin-top:8px;"><label>${escapeHtml((s.type || 'section').toUpperCase())}</label></div>`);
-      if (s.heading != null || s.type === 'answer') out.push(wsCField('Heading', `${base}.heading`, s.heading));
+      if (s.heading != null || s.type === 'answer' || s.type === 'sources') out.push(wsCField('Heading', `${base}.heading`, s.heading));
       if (s.subheading != null) out.push(wsCField('Subheading', `${base}.subheading`, s.subheading, true));
       if (s.type === 'hero' || s.type === 'cta') {
         out.push(wsCField('Button text', `${base}.cta.label`, (s.cta || {}).label));
@@ -875,6 +875,16 @@ function wsRenderContentForm(plan) {
           out.push('<p class="ws-hint">Write the question people ask, ending with ?, then answer it in one or two sentences.</p>');
         }
         out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveAnswerSection(${i}, ${j})">Remove</button>`);
+      }
+      if (s.type === 'sources') {
+        (Array.isArray(s.items) ? s.items : []).forEach((it, k) => {
+          out.push(wsCField(`Source ${k + 1} — title`, `${base}.items.${k}.title`, it && it.title));
+          out.push(wsCField(`Source ${k + 1} — url`, `${base}.items.${k}.url`, it && it.url));
+          out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveSourceItem(${i}, ${j}, ${k})">Remove</button>`);
+        });
+        out.push(`<button class="btn btn-sm" onclick="wsAddSourceItem(${i}, ${j})">Add source</button>`);
+        out.push('<p class="ws-hint">List only sources this page actually used — never invent one.</p>');
+        out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveSourcesSection(${i}, ${j})">Remove</button>`);
       }
       if (s.type === 'testimonials') (s.items || []).forEach((it, k) => {
         out.push(wsCField(`Quote ${k + 1}`, `${base}.items.${k}.quote`, it.quote, true));
@@ -908,6 +918,7 @@ function wsRenderContentForm(plan) {
       });
     });
     out.push(`<button class="btn btn-sm" onclick="wsAddAnswerBlock(${i})">Add answer block</button>`);
+    out.push(`<button class="btn btn-sm" onclick="wsAddSourcesBlock(${i})">Add sources block</button>`);
     out.push('</div>');
   });
   // Dynamic pages: one template page + pasted rows → N static pages at build time. Inputs use
@@ -993,27 +1004,68 @@ function wsRedrawContent(plan) {
   });
 }
 
-// Add/remove an answer block (docs/web-studio-redblue-gap.md item 4a-ii). Neither saves nor
-// rebuilds — both collect whatever is typed but not yet saved (wsCollectContent), mutate only the
-// targeted page's sections, and redraw. Nothing reaches the server until the Save button is pressed.
-function wsAddAnswerBlock(pageIdx) {
+// Shared block-level add/remove for a whole section (docs/web-studio-redblue-gap.md items 4a-ii and
+// 4d), reused by the answer and sources blocks rather than duplicated per block type. Neither saves
+// nor rebuilds — both collect whatever is typed but not yet saved (wsCollectContent), mutate only
+// the targeted page's sections, and redraw. Nothing reaches the server until the Save button is pressed.
+function wsAddSectionBlock(pageIdx, section, afterHero) {
   const plan = wsCollectContent();
   const page = (plan.pages || [])[pageIdx];
   if (!page) return;
   const sections = (page.sections = page.sections || []);
-  const heroAt = sections.findIndex((s) => s && s.type === 'hero');
-  const at = heroAt === -1 ? 0 : heroAt + 1;
-  sections.splice(at, 0, { type: 'answer', heading: '', body: '' });
+  let at = sections.length;
+  if (afterHero) {
+    const heroAt = sections.findIndex((s) => s && s.type === 'hero');
+    at = heroAt === -1 ? 0 : heroAt + 1;
+  }
+  sections.splice(at, 0, section);
   wsRedrawContent(plan);
-  // The button is at the end of the page's fields and the block near the start: go to it.
+  // The button is at the end of the page's fields and the block elsewhere: go to it.
   const field = document.querySelector(`#wsContentPane [data-path="pages.${pageIdx}.sections.${at}.heading"]`);
   if (field) field.focus();
 }
 
-function wsRemoveAnswerSection(pageIdx, sectionIdx) {
+function wsRemoveSection(pageIdx, sectionIdx, type) {
   const plan = wsCollectContent();
   const sections = ((plan.pages || [])[pageIdx] || {}).sections || [];
-  if (sections[sectionIdx] && sections[sectionIdx].type === 'answer') sections.splice(sectionIdx, 1);
+  if (sections[sectionIdx] && sections[sectionIdx].type === type) sections.splice(sectionIdx, 1);
+  wsRedrawContent(plan);
+}
+
+function wsAddAnswerBlock(pageIdx) {
+  wsAddSectionBlock(pageIdx, { type: 'answer', heading: '', body: '' }, true);
+}
+
+function wsRemoveAnswerSection(pageIdx, sectionIdx) {
+  wsRemoveSection(pageIdx, sectionIdx, 'answer');
+}
+
+// Sources block (docs/web-studio-redblue-gap.md item 4d). Lands at the END of the page (unlike the
+// answer block, which lands after the hero) — a citations list reads naturally as a closing section.
+function wsAddSourcesBlock(pageIdx) {
+  wsAddSectionBlock(pageIdx, { type: 'sources', heading: '', items: [{ title: '', url: '' }] }, false);
+}
+
+function wsRemoveSourcesSection(pageIdx, sectionIdx) {
+  wsRemoveSection(pageIdx, sectionIdx, 'sources');
+}
+
+// Row-level add/remove for a sources block's items — no existing counterpart to reuse, since every
+// other section type's items are fixed-length. Same collect-mutate-redraw discipline as above, plus
+// a defensive no-op when the targeted section is stale or not actually type 'sources'.
+function wsAddSourceItem(pageIdx, sectionIdx) {
+  const plan = wsCollectContent();
+  const section = (((plan.pages || [])[pageIdx] || {}).sections || [])[sectionIdx];
+  if (!section || section.type !== 'sources') return;
+  (section.items = Array.isArray(section.items) ? section.items : []).push({ title: '', url: '' });
+  wsRedrawContent(plan);
+}
+
+function wsRemoveSourceItem(pageIdx, sectionIdx, itemIdx) {
+  const plan = wsCollectContent();
+  const section = (((plan.pages || [])[pageIdx] || {}).sections || [])[sectionIdx];
+  if (!section || section.type !== 'sources' || !Array.isArray(section.items) || itemIdx < 0 || itemIdx >= section.items.length) return;
+  section.items.splice(itemIdx, 1);
   wsRedrawContent(plan);
 }
 

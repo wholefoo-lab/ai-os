@@ -3,7 +3,7 @@
 // Also covers the `answer` section (docs/web-studio-redblue-gap.md item 4a): a human-written
 // direct-answer block whose heading/body fold into the page's single FAQPage node when the
 // heading is a real question, alongside any faq items, in page order — never a second QAPage node.
-const { renderSection, renderPage, buildSiteKnowledge } = require('../lib/web-studio/pipeline.js');
+const { renderSection, renderPage, buildSiteKnowledge, expandDynamicPages } = require('../lib/web-studio/pipeline.js');
 const aeoEmit = require('../lib/web-studio/aeo-emit.js');
 const VG = require('../lib/web-studio/validate-graph.js');
 
@@ -118,5 +118,105 @@ assert(know.includes('Do you take insurance?') && know.includes('$29') && know.i
 const okf = aeoEmit.okfBundle(plan, {});
 const home = okf.find((f) => f.relPath === 'pages/home.md').body;
 assert(home.includes('**Do you take insurance?**') && home.includes('$29 /mo — One site') && home.includes('**15** years'), 'OKF bundle formats faq/pricing/stats per type');
+
+// --- sources section (4d): numbered citations list. Title+url rules, invalid urls, edge-case rows.
+// Ported concept (not code) from redblue's Sources/Source blocks (packages/cms/redblue/cms/blocks.py:240-250).
+const SRC_CASES = [
+  { items: [{ title: 'A "cool" <source>', url: 'https://example.com/a' }], want: '<a href="https://example.com/a" target="_blank" rel="noopener noreferrer" class="break-all">A &quot;cool&quot; &lt;source&gt;</a>', label: 'title+url -> link, escaped title as link text' },
+  { items: [{ url: 'https://example.com/b' }], want: '<a href="https://example.com/b" target="_blank" rel="noopener noreferrer" class="break-all">https://example.com/b</a>', label: 'url-only -> link whose text is the address itself' },
+  { items: [{ title: 'A Book' }], want: '<li>A Book</li>', notWant: '<a', label: 'title-only -> plain text, no link' },
+  { items: [{ title: 'Bad', url: 'javascript:alert(1)' }], want: '<li>Bad</li>', notWant: '<a', label: 'javascript: url -> title shown, not linked' },
+  { items: [{ title: 'Mail', url: 'mailto:a@b.com' }], want: '<li>Mail</li>', notWant: '<a', label: 'mailto: url -> title shown, not linked' },
+  { items: [{ title: 42 }], want: '<li>42</li>', label: 'a numeric title renders as text' },
+  { items: [{ title: 'Spacey', url: 'https://example.com/a b' }], want: '<li>Spacey</li>', notWant: '<a', label: 'a space in the url invalidates it; falls back to title-only' },
+  { items: [{ title: 'Quoted', url: 'https://example.com/"x"' }], want: '<li>Quoted</li>', notWant: '<a', label: 'a quote in the url invalidates it; falls back to title-only' },
+  { items: [{ title: 'Braced {x}', url: 'https://example.com/{id}' }], want: 'href="https://example.com/%7Bid%7D"', also: 'Braced &#123;x&#125;', label: '{}/braces in title/url round-trip through safeHref/esc without breaking markup' },
+];
+for (const c of SRC_CASES) {
+  const out = renderSection({ type: 'sources', items: c.items }, {});
+  assert(out.includes(c.want), `${c.label}: expected to include ${JSON.stringify(c.want)} (got ${out})`);
+  if (c.notWant) assert(!out.includes(c.notWant), `${c.label}: must not include ${JSON.stringify(c.notWant)}`);
+  if (c.also) assert(out.includes(c.also), `${c.label}: expected to also include ${JSON.stringify(c.also)}`);
+  assert(!out.includes('href="#"'), `${c.label}: never falls back to href="#"`);
+}
+assert(renderSection({ type: 'sources', items: [{ title: 'A', url: 'https://example.com' }] }, {}).includes('target="_blank" rel="noopener noreferrer" class="break-all"'), 'every link opens in a new tab, carries rel=noopener noreferrer, and wraps on mobile');
+
+const srcBlank = renderSection({ type: 'sources', heading: 'Sources', items: [{ title: '', url: '' }] }, {});
+assert(srcBlank === '', 'a blank row contributes nothing; zero usable rows render nothing at all, not even the heading');
+const srcNullEntry = renderSection({ type: 'sources', items: [null, { title: 'Real' }] }, {});
+assert(srcNullEntry.includes('<li>Real</li>') && !srcNullEntry.toLowerCase().includes('null'), 'a null entry in items is skipped without throwing');
+for (const badItems of ['not-an-array', { title: 'x' }]) {
+  assert(renderSection({ type: 'sources', heading: 'H', items: badItems }, {}) === '', `items of ${JSON.stringify(badItems)} behaves like an empty list`);
+}
+assert(renderSection({ type: 'sources', heading: 'H' }, {}) === '', 'a missing items key behaves like an empty list');
+
+// sourceParts directly: heading trim, number-is-a-title, blank-is-not-a-title
+assert(JSON.stringify(aeoEmit.sourceParts({ heading: '  My Sources  ', items: [] })) === JSON.stringify({ heading: 'My Sources', items: [] }), 'sourceParts trims the heading');
+for (const v of [null, false, NaN, {}, [], '  ']) {
+  assert(aeoEmit.sourceParts({ items: [{ title: v, url: 'https://example.com' }] }).items[0].title === undefined, `a title of ${JSON.stringify(v)} is not a title`);
+}
+assert(aeoEmit.sourceParts({ items: [{ title: 0, url: '' }] }).items[0].title === 0, 'a title of 0 counts (fact() treats finite 0 as real)');
+
+// --- citation JSON-LD: valid-url rows only, attached to the plain WebPage node, never Product/Service/LocalBusiness
+const wpPlain = aeoEmit.pageLdObject({}, { path: '/', title: 'T', sections: [{ type: 'sources', items: [{ title: 'Paper A', url: 'https://example.com/a' }] }] });
+assert(JSON.stringify(wpPlain.citation) === JSON.stringify([{ '@type': 'CreativeWork', name: 'Paper A', url: 'https://example.com/a' }]), 'a valid-url+title row becomes one citation entry: @type, name, url');
+const wpUrlOnly = aeoEmit.pageLdObject({}, { path: '/', title: 'T', sections: [{ type: 'sources', items: [{ url: 'https://example.com/b' }] }] });
+assert(!('name' in wpUrlOnly.citation[0]), 'a url-only row has no name key in its citation entry');
+const wpInvalid = aeoEmit.pageLdObject({}, { path: '/', title: 'T', sections: [{ type: 'sources', items: [{ title: 'Nope', url: 'javascript:x' }] }] });
+assert(!('citation' in wpInvalid), 'zero valid-url rows means no citation key at all');
+const wpNoSources = aeoEmit.pageLdObject({}, { path: '/', title: 'Home', sections: [faqSection] });
+assert(!('citation' in wpNoSources), 'a page without a sources section carries no citation key at all (regression)');
+const wpProduct = aeoEmit.pageLdObject({}, { path: '/', title: 'T', schemaType: 'Product', schemaData: { name: 'Widget' },
+  sections: [{ type: 'sources', items: [{ title: 'Spec sheet', url: 'https://example.com/spec' }] }] });
+assert(!('citation' in wpProduct), 'a Product-typed page never gets a citation property, even with a valid sources row');
+
+// Full-page check: render a REAL page and run auditGraph on the actual output, not just the helper
+const pageWithSources = { path: '/', title: 'Sources Page', sections: [{ type: 'sources', heading: 'Sources', items: [
+  { title: 'Paper A', url: 'https://example.com/a' }, { url: 'https://example.com/b' } ] }] };
+const srcPageSource = renderPage(pageWithSources, undefined, { siteName: 'T', domain: 'example.com', pages: [pageWithSources] });
+const srcPageLd = JSON.parse(srcPageSource.match(/^const pageLd = (.*);$/m)[1]);
+assert(!Array.isArray(srcPageLd) && srcPageLd['@type'] === 'WebPage' && srcPageLd.citation.length === 2, 'the rendered page embeds the expected citation array on its single WebPage node, not a second node');
+assert((srcPageSource.match(/application\/ld\+json/g) || []).length === 1, 'exactly one JSON-LD script tag on the rendered page');
+const srcFixture = `<!doctype html><html><head><title>t</title><script type="application/ld+json">${JSON.stringify(srcPageLd).replace(/</g, '\\u003c')}</script></head></html>`;
+const srcAudit = VG.auditGraph(srcFixture);
+assert(srcAudit.blockCount === 1 && srcAudit.problems.length === 0, `auditGraph reports zero problems for a page whose WebPage node carries a nested citation array (got ${JSON.stringify(srcAudit.problems)})`);
+
+// --- text exports: buildSiteKnowledge + okfBundle route sources through sourceParts (title+url,
+// url-only, title-only, blank row, null row — never a dropped address, blank bullet, or a crash)
+const srcPlan = { siteName: 'T', pages: [{ path: '/', title: 'Home', sections: [
+  { type: 'sources', heading: 'Sources', items: [
+    { title: 'Paper A', url: 'https://example.com/a' },
+    { url: 'https://example.com/b' },
+    { title: 'Book Only' },
+    { title: '', url: '' },
+    null,
+  ] },
+] }] };
+const knowSrc = buildSiteKnowledge(srcPlan)[0].text;
+assert(knowSrc.includes('Paper A: https://example.com/a'), 'buildSiteKnowledge: a title+url row keeps both pieces');
+assert(knowSrc.includes('https://example.com/b') && !knowSrc.includes('undefined'), 'buildSiteKnowledge: a url-only row is the bare url, never "undefined"');
+assert(knowSrc.includes('Book Only'), 'buildSiteKnowledge: a title-only row is the bare title');
+const okfSrc = aeoEmit.okfBundle(srcPlan, {});
+const homeSrc = okfSrc.find((f) => f.relPath === 'pages/home.md').body;
+assert(homeSrc.includes('[Paper A](https://example.com/a)'), 'okfBundle: a title+url row renders a markdown link');
+// okfBundle is markdown, so a url-only row still renders as a (markdown) link — the address is both
+// the link text and the target, per the plan's own render rule "url only: the address is the link
+// text" applied uniformly; unlike buildSiteKnowledge (plain text, no markdown), which renders the
+// bare address instead (see its own assertion above).
+assert(homeSrc.includes('[https://example.com/b](https://example.com/b)'), 'okfBundle: a url-only row renders a markdown link whose text is the address itself');
+assert(homeSrc.includes('- Book Only'), 'okfBundle: a title-only row renders the bare title');
+
+// --- Dynamic page: a {{url}} placeholder left blank for one row keeps that row's title, text-only
+// (never a link to '', never a crash)
+const dynPlan = { siteName: 'T', domain: 'example.com', pages: [], dynamic: {
+  pathPrefix: 'docs',
+  template: { path: '/docs/template', title: '{{name}}', sections: [{ type: 'sources', items: [{ title: '{{name}} source', url: '{{url}}' }] }] },
+  items: [{ slug: 'alpha', name: 'Alpha', url: 'https://example.com/alpha' }, { slug: 'beta', name: 'Beta' }],
+} };
+const expanded = expandDynamicPages(dynPlan);
+const betaOut = renderSection(expanded.pages.find((p) => p.path === '/docs/beta').sections[0], {});
+assert(betaOut.includes('<li>Beta source</li>') && !betaOut.includes('<a'), 'a dynamic-page row with an empty {{url}} substitution keeps the title, unlinked, rather than crashing or linking to an empty href');
+const alphaOut = renderSection(expanded.pages.find((p) => p.path === '/docs/alpha').sections[0], {});
+assert(alphaOut.includes('href="https://example.com/alpha"'), 'a dynamic-page row with a real {{url}} substitution links correctly');
 
 done();

@@ -20,6 +20,7 @@
     "tools/test-leads.js",
     "tools/test-sections.js",
     "tools/test-content-editor.js",
+    "tools/test-sources-editor.js",
     "tools/test-domain-check.js",
     "tools/test-funnel-dynamic.js",
     "tools/test-all.js",
