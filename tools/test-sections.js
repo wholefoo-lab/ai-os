@@ -122,8 +122,8 @@ assert(home.includes('**Do you take insurance?**') && home.includes('$29 /mo —
 // --- sources section (4d): numbered citations list. Title+url rules, invalid urls, edge-case rows.
 // Ported concept (not code) from redblue's Sources/Source blocks (packages/cms/redblue/cms/blocks.py:240-250).
 const SRC_CASES = [
-  { items: [{ title: 'A "cool" <source>', url: 'https://example.com/a' }], want: '<a href="https://example.com/a" target="_blank" rel="noopener noreferrer" class="break-all">A &quot;cool&quot; &lt;source&gt;</a>', label: 'title+url -> link, escaped title as link text' },
-  { items: [{ url: 'https://example.com/b' }], want: '<a href="https://example.com/b" target="_blank" rel="noopener noreferrer" class="break-all">https://example.com/b</a>', label: 'url-only -> link whose text is the address itself' },
+  { items: [{ title: 'A "cool" <source>', url: 'https://example.com/a' }], want: '<a href="https://example.com/a" target="_blank" rel="noopener noreferrer" class="underline hover:text-brand">A &quot;cool&quot; &lt;source&gt;</a>', label: 'title+url -> link, escaped title as link text' },
+  { items: [{ url: 'https://example.com/b' }], want: '<a href="https://example.com/b" target="_blank" rel="noopener noreferrer" class="underline hover:text-brand">https://example.com/b</a>', label: 'url-only -> link whose text is the address itself' },
   { items: [{ title: 'A Book' }], want: '<li>A Book</li>', notWant: '<a', label: 'title-only -> plain text, no link' },
   { items: [{ title: 'Bad', url: 'javascript:alert(1)' }], want: '<li>Bad</li>', notWant: '<a', label: 'javascript: url -> title shown, not linked' },
   { items: [{ title: 'Mail', url: 'mailto:a@b.com' }], want: '<li>Mail</li>', notWant: '<a', label: 'mailto: url -> title shown, not linked' },
@@ -139,7 +139,7 @@ for (const c of SRC_CASES) {
   if (c.also) assert(out.includes(c.also), `${c.label}: expected to also include ${JSON.stringify(c.also)}`);
   assert(!out.includes('href="#"'), `${c.label}: never falls back to href="#"`);
 }
-assert(renderSection({ type: 'sources', items: [{ title: 'A', url: 'https://example.com' }] }, {}).includes('target="_blank" rel="noopener noreferrer" class="break-all"'), 'every link opens in a new tab, carries rel=noopener noreferrer, and wraps on mobile');
+assert(renderSection({ type: 'sources', items: [{ title: 'A', url: 'https://example.com' }] }, {}).includes('target="_blank" rel="noopener noreferrer" class="underline hover:text-brand"'), 'every link opens in a new tab, carries rel=noopener noreferrer, and looks like a link');
 
 const srcBlank = renderSection({ type: 'sources', heading: 'Sources', items: [{ title: '', url: '' }] }, {});
 assert(srcBlank === '', 'a blank row contributes nothing; zero usable rows render nothing at all, not even the heading');
@@ -205,6 +205,21 @@ assert(homeSrc.includes('[Paper A](https://example.com/a)'), 'okfBundle: a title
 // bare address instead (see its own assertion above).
 assert(homeSrc.includes('[https://example.com/b](https://example.com/b)'), 'okfBundle: a url-only row renders a markdown link whose text is the address itself');
 assert(homeSrc.includes('- Book Only'), 'okfBundle: a title-only row renders the bare title');
+
+// An address needs a site in it, and a block that shows nothing is absent from every output.
+for (const url of ['https://', 'http://', 'https:///', 'https://?x', 'https://exa mple.com', 'www.example.com']) {
+  const s = { type: 'sources', heading: 'Sources', items: [{ url }] };
+  const p = { path: '/', title: 'Home', sections: [s] };
+  assert(renderSection(s, {}) === '' && !('citation' in aeoEmit.pageLdObject({}, p)), `${url} on its own is not a source`);
+  assert(buildSiteKnowledge({ pages: [p] })[0].text === '', `${url}: the chat digest has no heading for an empty block`);
+  assert(!aeoEmit.okfBundle({ siteName: 'T', pages: [p] }, {}).some((x) => x.body.includes('Sources')), `${url}: nor has the OKF bundle`);
+}
+assert(knowSrc.startsWith('Sources ') && homeSrc.includes('## Sources'), 'a block with rows keeps its heading in both exports');
+assert(buildSiteKnowledge({ pages: [{ path: '/', sections: [{ type: 'sources', items: [{ title: 0 }] }] }] })[0].text === '0', 'a title of 0 is exported, as it is shown');
+const okfBrackets = aeoEmit.okfBundle({ siteName: 'T', pages: [{ path: '/', sections: [{ type: 'sources', items: [
+  { title: 'Law [2nd ed.]', url: 'https://example.com/Law_(book)' }] }] }] }, {}).find((x) => x.relPath === 'pages/home.md').body;
+assert(okfBrackets.includes('- [Law \\[2nd ed.\\]](https://example.com/Law_%28book%29)'), 'brackets in a title or address do not end the markdown link early');
+assert(renderSection(srcPlan.pages[0].sections[0], {}).includes('break-words'), 'a long address wraps instead of widening the page');
 
 // --- Dynamic page: a {{url}} placeholder left blank for one row keeps that row's title, text-only
 // (never a link to '', never a crash)
