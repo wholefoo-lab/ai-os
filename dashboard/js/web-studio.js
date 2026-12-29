@@ -1523,7 +1523,7 @@ async function wsAdopt(confirmRun) {
 //  that caused the editor grid's documented overflow.
 // ============================================================
 
-const wsAeo = { data: null, selected: new Set(), loading: false };
+const wsAeo = { data: null, siteId: null, selected: new Set(), loading: false };
 
 // Survives the panel re-render that follows every adoption preview.
 const wsAdoptState = { source: 'workspace' };
@@ -1533,11 +1533,14 @@ function wsAeoHost() { return document.getElementById('wsAeoPanel'); }
 async function wsLoadAeo() {
   const host = wsAeoHost();
   if (!host || !wsState.currentId) return;
+  const id = wsState.currentId;
   wsAeo.loading = true;
   host.innerHTML = '<div class="empty-state">Scoring every page…</div>';
-  const r = await fetchJSON(`/api/web-studio/sites/${wsState.currentId}/aeo`);
+  const r = await fetchJSON(`/api/web-studio/sites/${id}/aeo`);
+  if (wsState.currentId !== id) return; // another site was opened meanwhile: this answer is not about it
   wsAeo.loading = false;
   wsAeo.data = r;
+  wsAeo.siteId = id;
   wsAeo.selected = new Set();
   wsRenderAeo();
 }
@@ -1610,6 +1613,14 @@ function wsRenderLinkAudit(host, linkAudit) {
       : (partial ? `<div class="ws-hint">None found ${la.tooLarge ? 'on the pages' : 'among the links'} that were checked.</div>` : '<div class="ws-hint">No broken internal links found.</div>')}`;
 }
 
+// Was every page read? The link audit is what knows. '' when it was; otherwise the end of a sentence.
+function wsUnreadPages(linkAudit) {
+  const la = linkAudit || { error: 'missing' };
+  if (la.tooLarge) return 'some of its pages were not read. The result covers only the pages that were.';
+  if (la.error) return 'there is no way to tell whether every page was read.';
+  return '';
+}
+
 // Report-only, never scored (docs/web-studio-redblue-gap.md item 1c-ii). Any reported problem is
 // shown first, even on a site that was otherwise fully read — auditGraph() can report a problem
 // (e.g. "Too much structured data to check — stopped early") on a page that still counts as checked.
@@ -1622,11 +1633,8 @@ function wsRenderSchemaAudit(host, pages, linkAudit) {
     if (!p || !Array.isArray(p.schemaProblems)) continue;
     for (const problem of p.schemaProblems) rows.push({ path: p.path, problem });
   }
-  const la = linkAudit || { error: 'missing' };
-  let gap = '';
-  if (la.tooLarge) gap = 'some of its pages were not read. The result covers only the pages that were.';
-  else if (la.error) gap = 'there is no way to tell whether every page was read.';
-  else if (!list.length || !list.every((p) => p && Array.isArray(p.schemaProblems))) gap = 'the check has no result for some pages. Re-score to try again.';
+  let gap = wsUnreadPages(linkAudit);
+  if (!gap && (!list.length || !list.every((p) => p && Array.isArray(p.schemaProblems)))) gap = 'the check has no result for some pages. Re-score to try again.';
   const CAP = 50;
   const shown = rows.slice(0, CAP).map((r) => `
     <div class="ws-aeo-page">
@@ -1642,10 +1650,72 @@ function wsRenderSchemaAudit(host, pages, linkAudit) {
       : `<div class="ws-hint">${escapeHtml(nothing)}</div>`}`;
 }
 
+// What is typed in the questions box but not saved yet, per site: { text, error, saving }. The panel is
+// redrawn from scratch by several buttons, so the box cannot be trusted to keep it.
+const wsQuestionDrafts = new Map();
+
+const WS_QUESTION_STATUS = { // in the order they are listed
+  missing: ['Not found', 'bad'],
+  mentioned: ['Mentioned, no direct answer', 'ok'],
+  tooGeneral: ['Too general to check', 'ok'],
+  answered: ['Likely answered', 'good'],
+};
+
+// Report-only, never scored (docs/web-studio-redblue-gap.md item 5).
+function wsRenderQuestions(host, saved, coverage, linkAudit, draft) {
+  if (!host) return;
+  // Without the saved list the box would look empty, and saving it would erase that list.
+  if (!Array.isArray(saved)) {
+    host.innerHTML = '<div class="ws-hint">Your questions could not be loaded. Re-score to try again.</div>';
+    return;
+  }
+  const { text, error, saving } = draft || {};
+  const cov = coverage || { error: true };
+  const order = Object.keys(WS_QUESTION_STATUS);
+  const rows = (Array.isArray(cov.rows) ? cov.rows : []).filter((r) => r && order.includes(r.status))
+    .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
+    .map((r) => {
+      const [label, tone] = WS_QUESTION_STATUS[r.status];
+      const where = r.status === 'answered' ? `Matches "${r.matchedQuestion}" on ${r.page}`
+        : r.status === 'mentioned' ? `Best page: ${r.page}` : '';
+      return `<div class="ws-aeo-page">
+      <span class="ws-aeo-question">${escapeHtml(String(r.question))}${where ? `<span class="ws-hint">${escapeHtml(where)}</span>` : ''}</span>
+      <span class="ws-aeo-page-score ${tone}">${escapeHtml(label)}</span>
+    </div>`;
+    }).join('');
+  const gap = wsUnreadPages(linkAudit);
+  const failed = cov.error || (saved.length > 0 && !rows);
+  host.innerHTML = `
+    <div class="ws-hint">List the questions your site should answer, one per line. This compares words, not meaning, so read the page to be sure. To answer a question, add an answer block or an FAQ to a page.</div>
+    <textarea class="settings-input ws-aeo-questions" id="wsQuestionsInput" rows="5" aria-label="Questions your site should answer, one per line" placeholder="Do you ship to Canada?">${escapeHtml(text == null ? saved.join('\n') : text)}</textarea>
+    ${error ? `<div class="ws-site-error" role="alert">${escapeHtml(error)}</div>` : ''}
+    <div class="ws-aeo-actions"><button class="btn" id="wsQuestionsSave" ${saving ? 'disabled' : ''}>${saving ? 'Saving…' : 'Save &amp; check'}</button></div>
+    ${saved.length && gap ? `<div class="ws-hint">This site could not be fully checked for your questions: ${escapeHtml(gap)}</div>` : ''}
+    ${saved.length && failed ? '<div class="ws-hint">Your questions could not be checked. Re-score to try again.</div>' : ''}
+    ${rows ? `<div class="ws-aeo-pages" style="margin-top:8px;">${rows}</div>` : ''}`;
+}
+
+async function wsSaveQuestions() {
+  const box = document.getElementById('wsQuestionsInput');
+  const id = wsAeo.siteId; // the site this box belongs to, whatever is opened while it saves
+  if (!box || !id) return;
+  const sent = box.value;
+  wsQuestionDrafts.set(id, { text: sent, saving: true });
+  wsRenderAeo();
+  const r = await fetchJSON(`/api/web-studio/sites/${id}/target-questions`, { method: 'PUT', body: { questions: sent.split('\n') } });
+  const typed = wsQuestionDrafts.get(id).text; // may have changed while it was saving
+  const ok = !!(r && r.ok);
+  if (ok && typed === sent) wsQuestionDrafts.delete(id);
+  else wsQuestionDrafts.set(id, { text: typed, error: ok ? '' : (r && r.error) || 'The questions could not be saved. Try again.' });
+  if (wsAeo.siteId !== id || wsState.currentId !== id) return;
+  if (ok) await wsLoadAeo(); else wsRenderAeo();
+}
+
 function wsRenderAeo() {
   const host = wsAeoHost();
   if (!host) return;
-  const d = wsAeo.data;
+  // fetchJSON() answers [] when a read fails: that is no score, and must not be drawn as one.
+  const d = Array.isArray(wsAeo.data) ? { error: 'The score could not be loaded.' } : wsAeo.data;
   if (!d) { host.innerHTML = '<div class="empty-state">Not scored yet.</div>'; return; }
   if (d.error) {
     host.innerHTML = `<div class="empty-state">${escapeHtml(d.error)}
@@ -1717,16 +1787,22 @@ function wsRenderAeo() {
     <div id="wsLinkAudit"></div>
 
     <h4 class="ws-aeo-h">Structured data</h4>
-    <div id="wsSchemaAudit"></div>`;
+    <div id="wsSchemaAudit"></div>
+
+    <h4 class="ws-aeo-h">Questions to answer</h4>
+    <div id="wsQuestions"></div>`;
   wsRenderPageWeight(document.getElementById('wsPageWeight'), d.pageWeight);
   wsRenderLinkAudit(document.getElementById('wsLinkAudit'), d.linkAudit);
   wsRenderSchemaAudit(document.getElementById('wsSchemaAudit'), d.pages, d.linkAudit);
+  wsRenderQuestions(document.getElementById('wsQuestions'), d.targetQuestions, d.questionCoverage, d.linkAudit, wsQuestionDrafts.get(wsAeo.siteId));
 
   const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   on('wsAeoRefresh', 'click', wsLoadAeo);
   on('wsAeoAll', 'click', () => { (d.fixes || []).forEach((f) => wsAeo.selected.add(f.id)); wsRenderAeo(); });
   on('wsAeoNone', 'click', () => { wsAeo.selected.clear(); wsRenderAeo(); });
   on('wsAeoApply', 'click', wsApplyAeoFixes);
+  on('wsQuestionsInput', 'input', (e) => { wsQuestionDrafts.set(wsAeo.siteId, { ...wsQuestionDrafts.get(wsAeo.siteId), text: e.target.value }); });
+  on('wsQuestionsSave', 'click', wsSaveQuestions);
   host.querySelectorAll('input[data-fix]').forEach((cb) => {
     cb.addEventListener('change', () => {
       const id = cb.getAttribute('data-fix');

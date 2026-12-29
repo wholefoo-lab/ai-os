@@ -9,8 +9,8 @@ const { assert, done, readRepoFile, serverSource } = require('./test-util');
 console.log('schema-audit');
 
 const js = readRepoFile('dashboard/js/web-studio.js');
-const panelStart = js.indexOf('function wsRenderSchemaAudit(');
-const panelSource = js.slice(panelStart, js.indexOf('\n}\n', panelStart) + 2);
+const panelStart = js.indexOf('function wsUnreadPages('); // the sentence it shares with the questions panel
+const panelSource = js.slice(panelStart, js.indexOf('\n}\n', js.indexOf('function wsRenderSchemaAudit(')) + 2);
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const renderSchema = new Function('escapeHtml', panelSource + '; return wsRenderSchemaAudit;')(escapeHtml);
 const markup = (pages, linkAudit) => { const host = {}; renderSchema(host, pages, linkAudit); return host.innerHTML; };
@@ -93,6 +93,6 @@ assert(js.includes('<div id="wsSchemaAudit"></div>')
   && js.includes("wsRenderSchemaAudit(document.getElementById('wsSchemaAudit'), d.pages, d.linkAudit);"),
   'wsRenderAeo wires wsRenderSchemaAudit into the Structured data section');
 const appHtml = readRepoFile('dashboard/app.html');
-assert(/web-studio\.js\?v=12/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
+assert(/web-studio\.js\?v=13/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
 
 done();
