@@ -95,7 +95,7 @@ numbering, is the working order.
   sources block"/"Add source"/"Remove" wired through the same block-level add/remove helpers as the
   answer block) (section 4)
 - [ ] **4e** — Testimonial `verified` flag, default false; no Review schema without it (section 4)
-- [ ] **5** — Target-question coverage report (section 5)
+- [x] **5** — Target-question coverage report (section 5)
 - [x] **6** — Page-weight budget check (section 6)
 - [ ] **7** — More starter templates, a few per PR (section 7)
 - [ ] **8** — Related articles and link suggestions (section 8)
@@ -257,18 +257,19 @@ may change it: new checks go in `lib/web-studio/` and are reported beside the sc
   answered."
 - **What it does:** tells an author *which of the questions they said they wanted to rank for are
   actually answered on the page* — without ever writing the answer for them.
-- **Web Studio gap:** nothing in `aeo-audit.js` currently checks content *against stated intent* —
-  the scorer checks structural signals (is there an FAQ schema, is there a heading), not "does this
-  page answer the question the owner said it should." This is a natural pairing with item 4's new
-  Answer/HowTo blocks: once a page can declare target questions, this check tells the author which
-  ones still need an Answer block written.
-- **Fit:** good. Pure text-comparison heuristic (token overlap), no network call, no LLM, operates on
-  already-known plan/article data.
+- **Built as:** one list per site, `site.targetQuestions` (at most 50 questions of 200 characters), saved
+  by `PUT /api/web-studio/sites/:id/target-questions`. It is not in `site.plan`, because the content
+  editor saves the whole plan and an AI rebuild replaces it. `question-coverage.js` compares each
+  question with the `FAQPage`/`QAPage` answers and the text of the built pages. The bar is 75% of the
+  question's words, where redblue uses 60% and 50%. The AEO panel shows "Likely answered", "Mentioned, no
+  direct answer", "Not found" or "Too general to check". It compares words, not meaning.
+- **Fit:** good. Pure text-comparison heuristic (token overlap), no network call, no LLM, operates on the
+  built HTML the `/aeo` route already reads, so imported and live sites work too.
 - **Value/fit:** **Medium-High / High**.
-- **Size:** **M** — a `targetQuestions` field on pages/articles (`templates.js` schema,
-  `articles.js`'s `normalizeArticle`) plus the comparison check in `aeo-audit.js`.
-- **`ai-os` files touched:** `lib/web-studio/aeo-audit.js`, `lib/web-studio/articles.js`,
-  `lib/web-studio/templates.js`.
+- **Size:** **M**.
+- **`ai-os` files touched:** `lib/web-studio/target-questions.js`, `lib/web-studio/question-coverage.js`,
+  `lib/web-studio/sanitize-html.js` (`htmlToText` reads a page in one pass), `server.js`,
+  `dashboard/js/web-studio.js`, `dashboard/app.html`.
 - **Must not touch:** `lib/web-studio/hosting.js`, the root hosting scripts, and the free-audit path.
   Also: must not auto-generate the missing answer — report-only, same constraint as item 4.
 

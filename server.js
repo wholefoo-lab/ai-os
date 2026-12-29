@@ -1747,6 +1747,8 @@ const webStudioHubSettings = require('./lib/web-studio/hub-settings');
 const webStudioAeo = require('./lib/web-studio/aeo-audit');
 const webStudioPageWeight = require('./lib/web-studio/page-weight');
 const webStudioLinkAudit = require('./lib/web-studio/link-audit');
+const webStudioTargetQuestions = require('./lib/web-studio/target-questions');
+const webStudioQuestionCoverage = require('./lib/web-studio/question-coverage');
 const webStudioScaffold = require('./lib/web-studio/scaffold');
 const { BUILTIN_TEMPLATES } = require('./lib/web-studio/templates');
 const webStudioHosting = require('./lib/web-studio/hosting');
@@ -3994,6 +3996,23 @@ app.post('/api/web-studio/sites/:id/ingest', requireClientOrAdmin, wsArticleJson
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
+// The questions the owner wants their site to answer (docs/web-studio-redblue-gap.md item 5). Kept on
+// the site, not in its plan: the content editor saves the whole plan and an AI rebuild replaces it.
+// Saves only. Nothing is built or published.
+app.put('/api/web-studio/sites/:id/target-questions', requireClientOrAdmin, (req, res) => {
+  const site = wsFindSite(req, res); if (!site) return;
+  const r = webStudioTargetQuestions.normalizeTargetQuestions((req.body || {}).questions);
+  if (r.errors) return res.status(400).json({ error: r.errors.join('; '), errors: r.errors });
+  const previous = site.targetQuestions;
+  site.targetQuestions = r.questions;
+  if (!saveState('web_studio_sites', webStudioSites)) {
+    site.targetQuestions = previous;
+    return res.status(500).json({ error: 'The questions could not be saved. Try again.' });
+  }
+  broadcast({ event: 'web_studio_site', data: site });
+  res.json({ ok: true, targetQuestions: site.targetQuestions });
+});
+
 // Hub settings: the newsletter block, ingest auto-publish, and Start-here copy. The OPERATOR's
 // decisions — deliberately outside the `content` service-key scope, so an ingest workflow cannot,
 // for instance, switch on auto-publish to bypass drafts-by-default.
@@ -4178,6 +4197,9 @@ app.get('/api/web-studio/sites/:id/aeo', requireClientOrAdmin, (req, res) => {
   // Report-only, never scored (docs/web-studio-redblue-gap.md item 3): auditLinks() never throws,
   // so no try/catch is needed here either.
   const linkAudit = webStudioLinkAudit.auditLinks(src.root, files, site.domain);
+  // Report-only, never scored (docs/web-studio-redblue-gap.md item 5). questionCoverage() never throws either.
+  const targetQuestions = site.targetQuestions || [];
+  const questionCoverage = webStudioQuestionCoverage.questionCoverage(targetQuestions, files);
   res.json({
     source: src.label,
     summary: audit.summary,
@@ -4191,6 +4213,8 @@ app.get('/api/web-studio/sites/:id/aeo', requireClientOrAdmin, (req, res) => {
     fixableNote: plan ? undefined : 'This site has no content model, so fixes cannot be written back. Adopt it first.',
     pageWeight,
     linkAudit,
+    targetQuestions,
+    questionCoverage,
   });
 });
 

@@ -1365,6 +1365,8 @@
             .ws-aeo-pages{display:grid;gap:3px;max-height:210px;overflow:auto;}
             .ws-aeo-page{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:3px 2px;}
             .ws-aeo-page-path{color:var(--text-secondary,#9aa);word-break:break-all;}
+            .ws-aeo-question{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere;}
+            .ws-aeo-questions{display:block;width:100%;max-width:none;box-sizing:border-box;margin-top:8px;}
             .ws-aeo-page-score{white-space:nowrap;font-weight:600;}
             .ws-aeo-page-score.good{color:var(--success,#22c55e);}
             .ws-aeo-page-score.ok{color:var(--accent,#f59e0b);}
@@ -3222,7 +3224,7 @@
        `window.LivekitClient` was never set and the LiveKit room silently never connected. Deleting
        the loader removes that collision at the source. Do NOT re-add monaco to get syntax
        highlighting; see the note above wsGetEditor() in js/web-studio.js. -->
-  <script src="js/web-studio.js?v=12"></script>
+  <script src="js/web-studio.js?v=13"></script>
   <script src="js/crm.js?v=3"></script>
   <script src="js/analytics.js?v=2"></script>
   <script src="js/security.js?v=2"></script>
