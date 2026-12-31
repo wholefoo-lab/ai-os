@@ -239,4 +239,69 @@ t('a dataset row with nothing filled in publishes nothing invented (through the 
   });
 });
 
+// ---- reviewLdObjects (docs/web-studio-redblue-gap.md item 4e) ----
+// Testimonial `verified` flag gates Review JSON-LD — the whole point is the gate, so most cases here
+// prove the NEGATIVE: no Review without it.
+
+t('verified:true + quote/name -> one Review node with reviewBody, author.name, itemReviewed', () => {
+  const plan = basePlan();
+  const page = { path: '/', sections: [{ type: 'testimonials', items: [{ quote: 'Great work', name: 'Ann Lee', verified: true }] }] };
+  const out = aeoEmit.reviewLdObjects(plan, page);
+  assert.strictEqual(out.length, 1);
+  assert.deepStrictEqual(out[0], {
+    '@context': 'https://schema.org', '@type': 'Review', reviewBody: 'Great work',
+    author: { '@type': 'Person', name: 'Ann Lee' },
+    itemReviewed: { '@id': aeoEmit.organizationId(plan) },
+  });
+});
+
+t('verified absent, verified:false, and verified:"true" (string) all produce zero Review nodes', () => {
+  for (const verified of [undefined, false, 'true']) {
+    const page = { path: '/', sections: [{ type: 'testimonials', items: [{ quote: 'Great work', name: 'Ann Lee', verified }] }] };
+    assert.deepStrictEqual(aeoEmit.reviewLdObjects(basePlan(), page), [], `verified=${JSON.stringify(verified)}`);
+  }
+});
+
+t('a page with one verified and one unverified testimonial emits exactly one Review, for the verified one', () => {
+  const page = { path: '/', sections: [{ type: 'testimonials', items: [
+    { quote: 'Unverified quote', name: 'Bob', verified: false },
+    { quote: 'Verified quote', name: 'Ann', verified: true },
+  ] }] };
+  const out = aeoEmit.reviewLdObjects(basePlan(), page);
+  assert.strictEqual(out.length, 1);
+  assert.strictEqual(out[0].reviewBody, 'Verified quote');
+});
+
+t('rating: 4 -> reviewRating.ratingValue === 4; 0, 6, "five", and absent all omit reviewRating but keep the Review', () => {
+  const mk = (rating) => aeoEmit.reviewLdObjects(basePlan(), { path: '/', sections: [{ type: 'testimonials', items: [{ quote: 'Q', name: 'N', verified: true, rating }] }] })[0];
+  assert.strictEqual(mk(4).reviewRating.ratingValue, 4);
+  assert.deepStrictEqual(mk(4).reviewRating, { '@type': 'Rating', ratingValue: 4, bestRating: 5, worstRating: 1 });
+  for (const rating of [0, 6, 'five', undefined]) {
+    const node = mk(rating);
+    assert.ok(!('reviewRating' in node), `rating=${JSON.stringify(rating)}`);
+    assert.strictEqual(node.reviewBody, 'Q');
+  }
+});
+
+t('a verified item with no usable quote contributes nothing', () => {
+  for (const quote of ['', '  ', null, undefined]) {
+    const page = { path: '/', sections: [{ type: 'testimonials', items: [{ quote, name: 'Ann', verified: true }] }] };
+    assert.deepStrictEqual(aeoEmit.reviewLdObjects(basePlan(), page), [], `quote=${JSON.stringify(quote)}`);
+  }
+});
+
+t('a page with no testimonials section at all returns [], not a throw', () => {
+  assert.deepStrictEqual(aeoEmit.reviewLdObjects(basePlan(), { path: '/', sections: [{ type: 'hero', heading: 'Hi' }] }), []);
+  assert.deepStrictEqual(aeoEmit.reviewLdObjects(basePlan(), { path: '/' }), []);
+  assert.deepStrictEqual(aeoEmit.reviewLdObjects(basePlan(), {}), []);
+});
+
+t('no name -> no author key; no domain/siteName -> no itemReviewed key', () => {
+  const page = { path: '/', sections: [{ type: 'testimonials', items: [{ quote: 'Q', verified: true }] }] };
+  const node = aeoEmit.reviewLdObjects(basePlan(), page)[0];
+  assert.ok(!('author' in node));
+  const bare = aeoEmit.reviewLdObjects({}, { path: '/', sections: [{ type: 'testimonials', items: [{ quote: 'Q', name: 'N', verified: true }] }] })[0];
+  assert.ok(!('itemReviewed' in bare));
+});
+
 finish();

@@ -234,4 +234,23 @@ assert(betaOut.includes('<li>Beta source</li>') && !betaOut.includes('<a'), 'a d
 const alphaOut = renderSection(expanded.pages.find((p) => p.path === '/docs/alpha').sections[0], {});
 assert(alphaOut.includes('href="https://example.com/alpha"'), 'a dynamic-page row with a real {{url}} substitution links correctly');
 
+// --- testimonials verified -> Review JSON-LD (4e): mixed verified/unverified page, full renderPage
+// pass, auditGraph clean. The gate is the whole point: the unverified item's quote must never reach
+// the structured data.
+const testimonialsSection = { type: 'testimonials', heading: 'What clients say', items: [
+  { quote: 'This changed everything for our team', name: 'Verified Vera', role: 'COO', verified: true, rating: 5 },
+  { quote: 'Totally unverified opinion here', name: 'Unverified Uma', role: 'Intern', verified: false },
+] };
+const testimonialsPage = { path: '/', title: 'Home', sections: [testimonialsSection] };
+const testimonialsSource = renderPage(testimonialsPage, undefined, { siteName: 'T', domain: 'example.com', pages: [testimonialsPage] });
+const testimonialsLdRaw = testimonialsSource.match(/^const pageLd = (.*);$/m)[1];
+assert((testimonialsLdRaw.match(/"@type":"Review"/g) || []).length === 1, 'exactly one Review node is emitted for a page with one verified + one unverified testimonial');
+assert(testimonialsLdRaw.includes('This changed everything for our team'), 'the verified item\'s quote appears in the JSON-LD');
+assert(!testimonialsLdRaw.includes('Totally unverified opinion here'), 'the unverified item\'s quote never appears in the JSON-LD');
+const testimonialsLd = [].concat(JSON.parse(testimonialsLdRaw));
+assert(testimonialsLd.filter((n) => n['@type'] === 'Review').length === 1, 'the parsed JSON-LD payload carries exactly one Review node');
+const testimonialsFixture = `<!doctype html><html><head><title>t</title><script type="application/ld+json">${JSON.stringify(testimonialsLd).replace(/</g, '\\u003c')}</script></head></html>`;
+const testimonialsAudit = VG.auditGraph(testimonialsFixture);
+assert(testimonialsAudit.blockCount === 1 && testimonialsAudit.problems.length === 0, `auditGraph reports zero problems for the verified-testimonial page (got ${JSON.stringify(testimonialsAudit.problems)})`);
+
 done();

@@ -145,6 +145,6 @@ process.exitCode = 1; // finish() sets the real one; a promise that never settle
     nodeAssert.ok(b.panel.innerHTML.includes('could not be loaded') && !b.box());
   });
 
-  nodeAssert.match(readRepoFile('dashboard/app.html'), /web-studio\.js\?v=13/);
+  nodeAssert.match(readRepoFile('dashboard/app.html'), /web-studio\.js\?v=14/);
   finish();
 })();

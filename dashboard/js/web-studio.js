@@ -890,6 +890,8 @@ function wsRenderContentForm(plan) {
         out.push(wsCField(`Quote ${k + 1}`, `${base}.items.${k}.quote`, it.quote, true));
         out.push(wsCField(`Quote ${k + 1} — name`, `${base}.items.${k}.name`, it.name));
         out.push(wsCField(`Quote ${k + 1} — role`, `${base}.items.${k}.role`, it.role));
+        out.push(`<div class="ws-cfield"><label><input type="checkbox" data-path="${base}.items.${k}.verified" ${it.verified === true ? 'checked' : ''} /> Verified (publishes a Review schema entry)</label></div>`);
+        out.push(`<div class="ws-cfield"><label>Rating (1-5, optional)</label><input type="number" min="1" max="5" class="settings-input" data-path="${base}.items.${k}.rating" value="${escapeHtml(it.rating == null ? '' : it.rating)}" /></div>`);
       });
       if (s.type === 'faq') (s.items || []).forEach((it, k) => {
         out.push(wsCField(`Question ${k + 1}`, `${base}.items.${k}.q`, it.q));
@@ -987,7 +989,7 @@ function wsSetByPath(obj, pathStr, value) {
 function wsCollectContent() {
   const plan = JSON.parse(JSON.stringify(wsState.plan || {}));
   document.querySelectorAll('#wsContentPane [data-path]').forEach((el) => {
-    wsSetByPath(plan, el.getAttribute('data-path'), el.value);
+    wsSetByPath(plan, el.getAttribute('data-path'), el.type === 'checkbox' ? el.checked : el.value);
   });
   return plan;
 }

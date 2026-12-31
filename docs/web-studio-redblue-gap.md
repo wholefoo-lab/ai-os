@@ -94,7 +94,7 @@ numbering, is the working order.
   `WebPage` node only (never Product/Service/LocalBusiness), and content-editor support ("Add
   sources block"/"Add source"/"Remove" wired through the same block-level add/remove helpers as the
   answer block) (section 4)
-- [ ] **4e** — Testimonial `verified` flag, default false; no Review schema without it (section 4)
+- [x] **4e** — Testimonial `verified` flag, default false; no Review schema without it (section 4)
 - [x] **5** — Target-question coverage report (section 5)
 - [x] **6** — Page-weight budget check (section 6)
 - [ ] **7** — More starter templates, a few per PR (section 7)
