@@ -69,7 +69,7 @@ t('braces in ordinary text fields are neutralised in every section type', () => 
   assert.ok(types.length >= 17 && types.includes('hero') && types.includes('article'), 'section types not found: ' + types);
   for (const type of types) {
     for (const opts of [{}, { leadEndpoint: 'https://x.test/lead', bookingEndpoint: 'https://x.test/book', bookingSlots: [B] }]) {
-      const out = renderSection({ type, heading: B, subheading: B, body: B, intro: B, blurb: B, button: B, eyebrow: B, standfirst: B, meta: B, emptyText: B, ctaLabel: B, email: 'a{b}@x.test', cta: item.cta, items: [item], posts: [item], tags: item.tags, image: item.image, imageAlt: B, html: '<p>' + B + '</p>', source: { url: 'https://x.test/{b}', label: B } }, opts);
+      const out = renderSection({ type, heading: B, subheading: B, body: B, intro: B, blurb: B, button: B, eyebrow: B, standfirst: B, meta: B, emptyText: B, ctaLabel: B, email: 'a{b}@x.test', cta: item.cta, items: [item], posts: [item], tags: item.tags, image: item.image, imageAlt: B, html: '<p>' + B + '</p>', source: { url: 'https://x.test/{b}', label: B }, columns: [B, B], rows: [{ feature: B, values: [B, B] }], verdict: B, disclosure: B }, opts);
       const text = out.replace(/<script[^>]*is:inline[^>]*>[\s\S]*?<\/script>/g, '');
       if (type === 'newsletter' && !opts.leadEndpoint) { assert.strictEqual(out, ''); continue; }   // no form without an endpoint
       assert.ok(out.includes('a &#123;b&#125; c'), type + ': the text is missing');

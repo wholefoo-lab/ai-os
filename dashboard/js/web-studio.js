@@ -851,7 +851,7 @@ function wsRenderContentForm(plan) {
     (page.sections || []).forEach((s, j) => {
       const base = `pages.${i}.sections.${j}`;
       out.push(`<div class="ws-cfield" style="border-top:1px dashed var(--border,#2a2a3a);padding-top:8px;margin-top:8px;"><label>${escapeHtml((s.type || 'section').toUpperCase())}</label></div>`);
-      if (s.heading != null || s.type === 'answer' || s.type === 'sources') out.push(wsCField('Heading', `${base}.heading`, s.heading));
+      if (s.heading != null || s.type === 'answer' || s.type === 'sources' || s.type === 'comparison') out.push(wsCField('Heading', `${base}.heading`, s.heading));
       if (s.subheading != null) out.push(wsCField('Subheading', `${base}.subheading`, s.subheading, true));
       if (s.type === 'hero' || s.type === 'cta') {
         out.push(wsCField('Button text', `${base}.cta.label`, (s.cta || {}).label));
@@ -886,6 +886,23 @@ function wsRenderContentForm(plan) {
         out.push('<p class="ws-hint">List only sources this page really used. Start each address with https://, or it will not be a link.</p>');
         out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveSourcesSection(${i}, ${j})">Remove sources block</button>`);
       }
+      if (s.type === 'comparison') {
+        (Array.isArray(s.columns) ? s.columns : []).forEach((c, k) => {
+          out.push(wsCField(`Column ${k + 1}`, `${base}.columns.${k}`, c));
+        });
+        (Array.isArray(s.rows) ? s.rows : []).forEach((r, k) => {
+          out.push(wsCField(`Row ${k + 1} — feature`, `${base}.rows.${k}.feature`, r && r.feature));
+          (Array.isArray(r && r.values) ? r.values : []).forEach((v, m) => {
+            out.push(wsCField(`Row ${k + 1} — value ${m + 1}`, `${base}.rows.${k}.values.${m}`, v));
+          });
+        });
+        out.push(wsCField('Verdict (optional)', `${base}.verdict`, s.verdict, true));
+        out.push(wsCField('Disclosure', `${base}.disclosure`, s.disclosure, true));
+        if (!(typeof s.disclosure === 'string' ? s.disclosure.trim() : '')) {
+          out.push('<p class="ws-hint">Required — without this the block will not appear on the page.</p>');
+        }
+        out.push(`<button class="btn btn-sm btn-danger" onclick="wsRemoveComparisonSection(${i}, ${j})">Remove</button>`);
+      }
       if (s.type === 'testimonials') (s.items || []).forEach((it, k) => {
         out.push(wsCField(`Quote ${k + 1}`, `${base}.items.${k}.quote`, it.quote, true));
         out.push(wsCField(`Quote ${k + 1} — name`, `${base}.items.${k}.name`, it.name));
@@ -919,6 +936,7 @@ function wsRenderContentForm(plan) {
     });
     out.push(`<button class="btn btn-sm" onclick="wsAddAnswerBlock(${i})">Add answer block</button>`);
     out.push(`<button class="btn btn-sm" onclick="wsAddSourcesBlock(${i})">Add sources block</button>`);
+    out.push(`<button class="btn btn-sm" onclick="wsAddComparisonBlock(${i})">Add comparison block</button>`);
     out.push('</div>');
   });
   // Dynamic pages: one template page + pasted rows → N static pages at build time. Inputs use
@@ -1048,6 +1066,21 @@ function wsAddSourcesBlock(pageIdx) {
 
 function wsRemoveSourcesSection(pageIdx, sectionIdx) {
   wsRemoveSection(pageIdx, sectionIdx, 'sources');
+}
+
+// Comparison block (docs/web-studio-redblue-gap.md item 4c). Lands at the END of the page, same
+// rationale as `sources` — a comparison table reads as supporting/closing content, not an opening
+// block. Seeded with 2 blank columns and 1 blank row of 2 blank values: enough structure to type
+// into immediately without inventing any copy. No row/column-level add/remove UI here — the goal
+// asks only for the block-level add/remove helpers above; an author wanting more columns/rows uses
+// the Code tab, same as for pricing/testimonials today.
+function wsAddComparisonBlock(pageIdx) {
+  wsAddSectionBlock(pageIdx, { type: 'comparison', heading: '', columns: ['', ''],
+    rows: [{ feature: '', values: ['', ''] }], verdict: '', disclosure: '' }, false);
+}
+
+function wsRemoveComparisonSection(pageIdx, sectionIdx) {
+  wsRemoveSection(pageIdx, sectionIdx, 'comparison');
 }
 
 // Row-level add/remove for a sources block's items — no existing counterpart to reuse, since every

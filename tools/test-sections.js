@@ -234,4 +234,56 @@ assert(betaOut.includes('<li>Beta source</li>') && !betaOut.includes('<a'), 'a d
 const alphaOut = renderSection(expanded.pages.find((p) => p.path === '/docs/alpha').sections[0], {});
 assert(alphaOut.includes('href="https://example.com/alpha"'), 'a dynamic-page row with a real {{url}} substitution links correctly');
 
+// --- comparison section (4c): accessible table + disclosure. Ported concept (not code) from
+// redblue's ComparisonRow/Comparison blocks (packages/cms/redblue/cms/blocks.py:228-237) and its
+// separate publish-time disclosure check (packages/growth/redblue/growth/quality.py:38-40).
+const cmpFull = renderSection({ type: 'comparison', heading: 'Plan A <vs> Plan B', columns: ['Plan A', 'Plan <B>'], rows: [
+  { feature: 'Price <tag>', values: ['$10', '$20'] },
+  { feature: 'Support', values: ['Email', '24/7'] },
+], verdict: 'Plan <B> wins on support.', disclosure: 'We may earn a commission from some links.' }, {});
+assert(cmpFull.includes('<table') && cmpFull.includes('<thead') && cmpFull.includes('<tbody'), 'comparison renders an accessible table');
+assert(cmpFull.includes('<th scope="col"') && cmpFull.includes('Plan &lt;B&gt;'), 'column headers are escaped th scope="col" cells');
+assert(/<th scope="row"[^>]*>Price &lt;tag&gt;<\/th>/.test(cmpFull), 'row feature names are escaped th scope="row" cells');
+assert(cmpFull.includes('<td class="px-4 py-2 text-ink/80">$10</td>') && cmpFull.includes('24/7'), 'cell values render, escaped');
+assert(cmpFull.includes('Plan &lt;B&gt; wins on support.'), 'the optional verdict renders, escaped');
+assert(cmpFull.includes('We may earn a commission from some links.'), 'the disclosure renders');
+assert(cmpFull.includes('Plan A &lt;vs&gt; Plan B'), 'the heading renders, escaped');
+
+// --- disclosure gate: absent, blank, whitespace, null, false -> renders nothing at all
+const cmpRowsOk = { columns: ['A', 'B'], rows: [{ feature: 'X', values: ['1', '2'] }] };
+for (const disclosure of [undefined, '', '   ', null, false]) {
+  const out = renderSection({ type: 'comparison', ...cmpRowsOk, disclosure }, {});
+  assert(out === '', `disclosure of ${JSON.stringify(disclosure)} renders nothing at all, not a partial table`);
+}
+const { disclosure: _omit, ...cmpRowsOkNoDisclosure } = cmpRowsOk;
+assert(renderSection({ type: 'comparison', ...cmpRowsOkNoDisclosure }, {}) === '', 'a missing disclosure key renders nothing at all');
+
+// --- rows gate: absent, empty, non-array, no usable feature -> renders nothing at all
+const cmpDisclosureOk = { disclosure: 'Disclosed.' };
+for (const rows of [undefined, [], 'not-an-array', [{}], [{ feature: '' }], [{ feature: '   ' }]]) {
+  const out = renderSection({ type: 'comparison', ...cmpDisclosureOk, columns: ['A'], rows }, {});
+  assert(out === '', `rows of ${JSON.stringify(rows)} renders nothing at all`);
+}
+
+// A null entry mixed into otherwise-valid rows is skipped without throwing (mirrors srcNullEntry)
+const cmpNullRow = renderSection({ type: 'comparison', columns: ['A'], rows: [null, { feature: 'Real', values: ['1'] }], disclosure: 'D.' }, {});
+assert(/<th scope="row"[^>]*>Real<\/th>/.test(cmpNullRow) && !cmpNullRow.toLowerCase().includes('>null<'), 'a null entry in rows is skipped without throwing');
+
+// A row's values shorter than columns renders an empty cell, never the literal string "undefined"
+const cmpShortValues = renderSection({ type: 'comparison', columns: ['A', 'B', 'C'], rows: [{ feature: 'X', values: ['only-one'] }], disclosure: 'D.' }, {});
+assert(cmpShortValues.includes('<td class="px-4 py-2 text-ink/80"></td>'), 'a missing value renders an empty cell');
+assert(!cmpShortValues.includes('undefined'), 'never the literal string "undefined"');
+
+// Non-array/absent columns with valid rows+disclosure still renders (no column-count gate)
+for (const columns of [undefined, 'not-an-array', []]) {
+  const out = renderSection({ type: 'comparison', columns, rows: [{ feature: 'X', values: ['1'] }], disclosure: 'D.' }, {});
+  assert(out.includes('<table') && /<th scope="row"[^>]*>X<\/th>/.test(out), `columns of ${JSON.stringify(columns)} still renders the table (no column-count gate)`);
+}
+
+// Garbage verdict values (0, false) are treated as absent, same as other optional fields elsewhere
+for (const verdict of [0, false]) {
+  const out = renderSection({ type: 'comparison', columns: ['A'], rows: [{ feature: 'X', values: ['1'] }], disclosure: 'D.', verdict }, {});
+  assert(!out.includes('<p class="mt-6'), `a verdict of ${JSON.stringify(verdict)} is treated as absent`);
+}
+
 done();

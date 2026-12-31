@@ -87,7 +87,11 @@ numbering, is the working order.
   `wsCollectContent()` before mutating and redrawing, never saving/building until the existing Save
   button is pressed (section 4)
 - [ ] **4b** — HowTo block with matching JSON-LD (section 4)
-- [ ] **4c** — Comparison block that requires a disclosure (section 4)
+- [x] **4c** — Comparison block: `SECTIONS.comparison` renderer (accessible `<table>` with `<th
+  scope="col">`/`<th scope="row">`, optional verdict, renders nothing at all — not even the heading
+  — when there are zero usable rows or `disclosure` is blank) and content-editor support ("Add
+  comparison block"/"Remove" wired through the same block-level add/remove helpers as the answer
+  and sources blocks) (section 4)
 - [x] **4d** — Sources block: `SECTIONS.sources` renderer (numbered list, heading optional, renders
   nothing when zero usable rows), `aeo-emit.js`'s `sourceParts` shared helper (title/url cleaning,
   reused by the renderer, `citation` JSON-LD, and both text exports), `citation` added to the page's

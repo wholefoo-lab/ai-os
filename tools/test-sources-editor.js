@@ -172,6 +172,6 @@ assert(js.includes('onclick="wsRemoveSourceItem('), 'the per-row Remove button i
 
 // --- 8: cache-bust pin --------------------------------------------------------------------------------
 const appHtml = readRepoFile('dashboard/app.html');
-assert(/web-studio\.js\?v=13/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
+assert(/web-studio\.js\?v=14/.test(appHtml), 'dashboard/app.html bumps the web-studio.js cache-bust');
 
 done();
