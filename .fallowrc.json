@@ -185,7 +185,8 @@
     "tools/test-hub-newsletter.js",
     "tools/test-install-vps.js",
     "tools/test-stripe-webhook.js",
-    "tools/test-settings-audit.js"
+    "tools/test-settings-audit.js",
+    "tools/test-web-studio-templates.js"
   ],
   "ignorePatterns": [
     "docs-export/**",
