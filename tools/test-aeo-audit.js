@@ -257,5 +257,72 @@ t('trimToWord never cuts mid-word and never lengthens', () => {
   }
 });
 
+// ---------- content freshness (docs/web-studio-redblue-gap.md item 9) -----------------------------
+const { scoreReadability, extractSignals } = require('../lib/aeo/readability');
+
+t('flags a stale publish date with the exact computed age, and nothing else', () => {
+  const now = new Date('2026-06-01');
+  const html = doc({ body: PROSE, ld: { '@type': 'Article', headline: 'x', datePublished: '2020-01-01' } });
+  const r = A.auditPage('old.html', html, { now });
+  const ageDays = Math.floor((now.getTime() - new Date('2020-01-01').getTime()) / 86400000);
+  assert.strictEqual(r.freshness.publishedAt, '2020-01-01');
+  assert.deepStrictEqual(r.freshness.flags, [`publishedAt is ${ageDays} days old (max ${A.FRESHNESS_MAX_AGE_DAYS})`]);
+});
+
+t('flags a stale-year mention and nothing else', () => {
+  const now = new Date('2026-06-01');
+  const body = PROSE + '<p>As of 2019 our pricing was different.</p>';
+  const html = doc({ body });
+  const r = A.auditPage('stale-year.html', html, { now });
+  assert.deepStrictEqual(r.freshness.flags, ['mentions dated year(s) 2019']);
+  assert.strictEqual(r.freshness.publishedAt, null);
+});
+
+t('flags a leftover TODO(editor) marker and nothing else', () => {
+  const now = new Date('2026-06-01');
+  const body = PROSE + '<p>TODO(editor): replace this stat</p>';
+  const html = doc({ body });
+  const r = A.auditPage('todo.html', html, { now });
+  assert.deepStrictEqual(r.freshness.flags, ['leftover editor placeholder: TODO(editor)']);
+});
+
+t('a clean page has no freshness flags and a null age when there is no date', () => {
+  const r = A.auditPage('clean.html', doc({ body: PROSE }), { now: new Date('2026-06-01') });
+  assert.deepStrictEqual(r.freshness.flags, []);
+  assert.strictEqual(r.freshness.ageDays, null);
+  assert.strictEqual(r.freshness.publishedAt, null);
+});
+
+t('no trackable date is never treated as stale, even against a far-future "now"', () => {
+  const html = doc({ body: PROSE }); // no JSON-LD at all
+  const r = A.auditPage('no-date.html', html, { now: new Date('2099-01-01') });
+  assert.strictEqual(r.freshness.publishedAt, null);
+  assert.ok(!r.freshness.flags.some((f) => /publishedAt/.test(f)), 'flagged staleness with no date to go on');
+});
+
+t('auditSite carries freshness per page and threads opts to every page', () => {
+  const now = new Date('2026-06-01');
+  const staleHtml = doc({ body: PROSE, ld: { '@type': 'Article', headline: 'x', datePublished: '2020-01-01' } });
+  const cleanHtml = doc({ body: PROSE });
+  const files = [
+    { path: 'old.html', html: staleHtml },
+    { path: 'clean.html', html: cleanHtml },
+  ];
+  const { pages } = A.auditSite(files, { now });
+  const ageDays = Math.floor((now.getTime() - new Date('2020-01-01').getTime()) / 86400000);
+  assert.deepStrictEqual(pages[0].freshness.flags, [`publishedAt is ${ageDays} days old (max ${A.FRESHNESS_MAX_AGE_DAYS})`]);
+  assert.deepStrictEqual(pages[1].freshness.flags, []);
+});
+
+t('every freshness flag at once does not change the readability score', () => {
+  const html = doc({
+    body: PROSE + '<p>As of 2019 our numbers were different. TODO(editor): update this</p>',
+    ld: { '@type': 'Article', headline: 'x', datePublished: '2020-01-01' },
+  });
+  const r = A.auditPage('all-flags.html', html, { now: new Date('2026-06-01') });
+  assert.strictEqual(r.freshness.flags.length, 3, 'expected all three flags: ' + JSON.stringify(r.freshness.flags));
+  assert.strictEqual(r.score, scoreReadability(extractSignals(html)).score);
+});
+
 console.log('  ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
